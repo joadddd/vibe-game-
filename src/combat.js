@@ -15,6 +15,7 @@ export function createCombat({ scene, projectilesGroup, effectsGroup, setupForma
   let timeScale = 1;
   let result = null;
   let running = false;
+  let showAllHp = false;
 
   function instantiate(entry) {
     const definition = UNITS[entry.id];
@@ -171,7 +172,7 @@ export function createCombat({ scene, projectilesGroup, effectsGroup, setupForma
     else if (!blue) result = "red";
     if (result) { running = false; onEnd(result); }
   }
-  function stepCombat(rawDt) {
+  function stepCombat(rawDt, camera = null) {
     const simDt = Math.min(Math.max(0, rawDt), 0.05) * timeScale;
     if (!running || simDt <= 0) return result;
     elapsed += simDt;
@@ -192,6 +193,10 @@ export function createCombat({ scene, projectilesGroup, effectsGroup, setupForma
         continue;
       }
       if (!unit.alive) continue;
+      if (unit.model.hpBarGroup) {
+        unit.model.hpBarGroup.visible = showAllHp || unit.id === "rhino" || unit.hp < unit.maxHp;
+        if (camera && unit.model.hpBarGroup.visible) unit.model.hpBarGroup.lookAt(camera.position);
+      }
       unit.cooldown -= simDt;
       unit.group.position.y += unit.vy * simDt;
       unit.vy -= GRAVITY * simDt;
@@ -261,6 +266,14 @@ export function createCombat({ scene, projectilesGroup, effectsGroup, setupForma
     elapsed = 0; result = null; running = false;
   }
   function setTimeScale(value) { timeScale = Math.max(0, Number(value) || 0); }
+  function setShowAllHp(flag) {
+    showAllHp = Boolean(flag);
+    for (const unit of units) {
+      if (unit.model.hpBarGroup && unit.alive) {
+        unit.model.hpBarGroup.visible = showAllHp || unit.id === "rhino" || unit.hp < unit.maxHp;
+      }
+    }
+  }
   function getResult() { return result; }
   function getUnits() { return units; }
   function addProjectile(mesh, velocity, lifetime = 2) {
@@ -271,5 +284,5 @@ export function createCombat({ scene, projectilesGroup, effectsGroup, setupForma
     effectsGroup.add(mesh);
     effectsItems.push({ mesh, lifetime });
   }
-  return { startBattle, stepCombat, resetBattle, clearAll, setTimeScale, getResult, getUnits, addProjectile, addEffect, get elapsed() { return elapsed; }, get running() { return running; } };
+  return { startBattle, stepCombat, resetBattle, clearAll, setTimeScale, setShowAllHp, getResult, getUnits, addProjectile, addEffect, get elapsed() { return elapsed; }, get running() { return running; } };
 }

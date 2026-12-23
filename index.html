@@ -19,12 +19,57 @@
   <main id="app">
     <canvas id="arena" aria-label="Sân đấu côn trùng 3D"></canvas>
     <header class="title-card">
-      <span class="eyebrow">SIMULATOR · ĐỢT 1</span>
+      <span class="eyebrow">SIMULATOR · ĐỢT 2</span>
       <h1>3D Insect Battle</h1>
-      <p>Sân đấu mẫu · Kiến Lính · Bọ Hung</p>
+      <p>Dàn trận · Giao chiến</p>
     </header>
-    <aside class="hud" aria-label="Thông tin trận đấu"></aside>
-    <div class="hint">Kéo để xoay · Cuộn để phóng to</div>
+
+    <section class="top-panel" aria-label="Ngân sách và quân số">
+      <div class="team-status blue-status">
+        <strong>Phe Xanh</strong>
+        <label for="blue-budget">Mật hoa</label>
+        <input id="blue-budget" type="number" min="0" step="1" value="500" inputmode="numeric">
+        <span>Còn <b id="blue-money">500</b></span>
+        <span>Quân <b id="blue-count">0 / 0</b></span>
+      </div>
+      <div class="team-status red-status">
+        <strong>Phe Đỏ</strong>
+        <label for="red-budget">Mật hoa</label>
+        <input id="red-budget" type="number" min="0" step="1" value="500" inputmode="numeric">
+        <span>Còn <b id="red-money">500</b></span>
+        <span>Quân <b id="red-count">0 / 0</b></span>
+      </div>
+    </section>
+
+    <div id="notice" class="notice" role="status" aria-live="polite"></div>
+    <div id="result-banner" class="result-banner" role="status" aria-live="polite" hidden></div>
+
+    <nav class="bottom-panel" aria-label="Điều khiển trận đấu">
+      <div class="control-row">
+        <span class="control-label">Phe</span>
+        <button type="button" data-team="blue" class="team-choice blue-choice active">Xanh</button>
+        <button type="button" data-team="red" class="team-choice red-choice">Đỏ</button>
+        <span class="separator"></span>
+        <span class="control-label">Loài</span>
+        <button type="button" data-unit="ant" class="unit-choice active">Kiến Lính</button>
+        <button type="button" data-unit="acid_ant" class="unit-choice" disabled>Kiến Axit <small>Sắp có</small></button>
+        <button type="button" data-unit="spider" class="unit-choice" disabled>Nhện Lưới <small>Sắp có</small></button>
+        <button type="button" data-unit="mantis" class="unit-choice" disabled>Bọ Ngựa <small>Sắp có</small></button>
+        <button type="button" data-unit="bombardier" class="unit-choice" disabled>Bọ Pháo <small>Sắp có</small></button>
+        <button type="button" data-unit="rhino" class="unit-choice">Bọ Hung</button>
+      </div>
+      <div class="control-row actions-row">
+        <button type="button" data-action="fight" class="action-button fight-button">Bắt đầu (FIGHT)</button>
+        <button type="button" data-action="reset" class="action-button">Đặt lại (RESET)</button>
+        <button type="button" data-action="clear" class="action-button">Xóa hết (CLEAR)</button>
+        <span class="separator"></span>
+        <span class="control-label">Tốc độ</span>
+        <button type="button" data-speed="0.2" class="speed-button">0.2x</button>
+        <button type="button" data-speed="1" class="speed-button active">1x</button>
+        <button type="button" data-speed="2" class="speed-button">2x</button>
+      </div>
+    </nav>
+    <div class="hint">Kéo trái để xoay · Shift + kéo để pan · Click để đặt · Click phải để xóa</div>
   </main>
   <!-- Chạy qua HTTP server, ví dụ: python -m http.server 8000; không dùng file://. -->
   <script type="module" src="./src/main.js"></script>

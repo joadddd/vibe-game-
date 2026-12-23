@@ -144,7 +144,7 @@ function makeCombat() {
 function startFight() {
   if(state.mode==="ENDED"||state.mode==="FIGHTING")return;
   if(!state.formation.some(u=>u.team==="blue")||!state.formation.some(u=>u.team==="red")){say("Cần có quân ở cả hai phe để bắt đầu.");return;}
-  makeCombat();state.mode="FIGHTING";ghost.visible=false;state.combat.startBattle();updateHud();
+  makeCombat();state.mode="FIGHTING";ghost.visible=false;state.combat.startBattle();if(showHpControl)state.combat.setShowAllHp(showHpControl.checked);updateHud();
 }
 function reset() {
   if(state.combat)state.combat.clearAll();
@@ -179,7 +179,7 @@ addEventListener("resize",resize,{passive:true});resize();ghostTypeSync();update
 const clock=new THREE.Clock();let elapsed=0;
 function animate(){
  requestAnimationFrame(animate);const rawDt=clock.getDelta();const simDt=Math.min(rawDt,.05)*state.timeScale;elapsed+=Math.min(rawDt,.05);
- if(state.mode==="FIGHTING"&&state.combat){state.combat.stepCombat(rawDt);updateHud();}
+ if(state.mode==="FIGHTING"&&state.combat){state.combat.stepCombat(rawDt,camera);updateHud();}
  if(state.mode==="SETUP")for(const entry of state.formation){for(let i=0;i<entry.model.legs.length;i++)entry.model.legs[i].rotation.z=Math.sin(elapsed*3+ i*.7)*.1;}
  controls.update();renderer.render(scene,camera);
 }

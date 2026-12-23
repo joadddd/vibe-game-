@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#dce9e3">
+  <title>3D Insect Battle Simulator</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main id="app">
+    <canvas id="arena" aria-label="Sân đấu côn trùng 3D"></canvas>
+    <header class="title-card">
+      <span class="eyebrow">SIMULATOR · ĐỢT 1</span>
+      <h1>3D Insect Battle</h1>
+      <p>Sân đấu mẫu · Kiến Lính · Bọ Hung</p>
+    </header>
+    <aside class="hud" aria-label="Thông tin trận đấu"></aside>
+    <div class="hint">Kéo để xoay · Cuộn để phóng to</div>
+  </main>
+  <!-- Chạy qua HTTP server, ví dụ: python -m http.server 8000; không dùng file://. -->
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

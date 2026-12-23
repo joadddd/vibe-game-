@@ -215,6 +215,7 @@ export function createCombat({ scene, projectilesGroup, effectsGroup, setupForma
         continue;
       }
       if (!unit.alive) continue;
+      if (unit.slowTimer > 0) { unit.slowTimer = Math.max(0, unit.slowTimer - simDt); if (unit.slowTimer === 0) unit.speedMultiplier = 1; if (unit.model.slowIndicator) unit.model.slowIndicator.visible = unit.slowTimer > 0; }
       if (unit.model.hpBarGroup) {
         unit.model.hpBarGroup.visible = showAllHp || unit.id === "rhino" || unit.hp < unit.maxHp;
         if (camera && unit.model.hpBarGroup.visible) unit.model.hpBarGroup.lookAt(camera.position);
@@ -248,6 +249,7 @@ export function createCombat({ scene, projectilesGroup, effectsGroup, setupForma
       }
       clampUnit(unit);
     }
+    effects.step(simDt);
     separate();
     for (const unit of units) if (unit.alive) clampUnit(unit);
     checkEnd();
@@ -263,6 +265,7 @@ export function createCombat({ scene, projectilesGroup, effectsGroup, setupForma
   }
   function resetBattle() {
     clearDynamic();
+    effects.clear();
     result = null; elapsed = 0; running = false;
     for (const unit of [...units]) {
       restoreFlash(unit);
@@ -280,6 +283,7 @@ export function createCombat({ scene, projectilesGroup, effectsGroup, setupForma
   }
   function clearAll() {
     clearDynamic();
+    effects.clear();
     for (const unit of units) {
       restoreFlash(unit);
       disposeGroup(unit.group);

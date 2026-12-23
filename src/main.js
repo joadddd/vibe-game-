@@ -56,6 +56,10 @@ const showHpControl = el("show-hp");
 function say(message) { if (notice) { notice.textContent=message; notice.classList.add("visible"); } }
 function clearNotice() { if (notice) { notice.textContent=""; notice.classList.remove("visible"); } }
 function el(id) { return document.getElementById(id); }
+function updateSelectionButtons() {
+  for (const button of document.querySelectorAll("[data-team]")) button.classList.toggle("active", button.dataset.team === state.selectedTeam);
+  for (const button of document.querySelectorAll("[data-unit]")) button.classList.toggle("active", button.dataset.unit === state.selectedUnit);
+}
 function updateHud() {
   for (const team of ["blue","red"]) {
     const budgetInput=el(team+"-budget"), money=el(team+"-money"), count=el(team+"-count");
@@ -162,8 +166,8 @@ for(const button of document.querySelectorAll("[data-action]")) button.addEventL
   const action=button.dataset.action;
   if(action==="fight")startFight();if(action==="reset")reset();if(action==="clear")clearAll();
 });
-for(const button of document.querySelectorAll("[data-team]"))button.addEventListener("click",()=>{state.selectedTeam=button.dataset.team;ghostTypeSync();});
-for(const button of document.querySelectorAll("[data-unit]"))button.addEventListener("click",()=>{if(button.disabled)return;state.selectedUnit=button.dataset.unit;ghostTypeSync();});
+for(const button of document.querySelectorAll("[data-team]"))button.addEventListener("click",()=>{state.selectedTeam=button.dataset.team;ghostTypeSync();updateSelectionButtons();});
+for(const button of document.querySelectorAll("[data-unit]"))button.addEventListener("click",()=>{if(button.disabled)return;state.selectedUnit=button.dataset.unit;ghostTypeSync();updateSelectionButtons();});
 if(showHpControl)showHpControl.addEventListener("change",()=>state.combat?.setShowAllHp(showHpControl.checked));
 for(const button of document.querySelectorAll("[data-speed]"))button.addEventListener("click",()=>{
   state.timeScale=Number(button.dataset.speed);if(state.combat)state.combat.setTimeScale(state.timeScale);
@@ -177,10 +181,10 @@ for(const team of ["blue","red"]) {
  });
 }
 function resize(){renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();}
-addEventListener("resize",resize,{passive:true});resize();ghostTypeSync();updateHud();
+addEventListener("resize",resize,{passive:true});resize();ghostTypeSync();updateSelectionButtons();updateHud();
 const clock=new THREE.Clock();let elapsed=0;
 function animate(){
- requestAnimationFrame(animate);const rawDt=clock.getDelta();const simDt=Math.min(rawDt,.05)*state.timeScale;elapsed+=Math.min(rawDt,.05);
+ requestAnimationFrame(animate);const rawDt=clock.getDelta();elapsed+=Math.min(rawDt,.05);
  if(state.mode==="FIGHTING"&&state.combat){state.combat.stepCombat(rawDt,camera);updateHud();}
  if(state.mode==="SETUP")for(const entry of state.formation){for(let i=0;i<entry.model.legs.length;i++)entry.model.legs[i].rotation.z=Math.sin(elapsed*3+ i*.7)*.1;}
  controls.update();renderer.render(scene,camera);

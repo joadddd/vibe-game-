@@ -52,6 +52,7 @@ const projectilesGroup = new THREE.Group(), effectsGroup = new THREE.Group();
 scene.add(projectilesGroup,effectsGroup);
 const resultBanner = document.querySelector("#result-banner");
 const notice = document.querySelector("#notice");
+const showHpControl = el("show-hp");
 function say(message) { if (notice) { notice.textContent=message; notice.classList.add("visible"); } }
 function clearNotice() { if (notice) { notice.textContent=""; notice.classList.remove("visible"); } }
 function el(id) { return document.getElementById(id); }
@@ -163,6 +164,7 @@ for(const button of document.querySelectorAll("[data-action]")) button.addEventL
 });
 for(const button of document.querySelectorAll("[data-team]"))button.addEventListener("click",()=>{state.selectedTeam=button.dataset.team;ghostTypeSync();});
 for(const button of document.querySelectorAll("[data-unit]"))button.addEventListener("click",()=>{if(button.disabled)return;state.selectedUnit=button.dataset.unit;ghostTypeSync();});
+if(showHpControl)showHpControl.addEventListener("change",()=>state.combat?.setShowAllHp(showHpControl.checked));
 for(const button of document.querySelectorAll("[data-speed]"))button.addEventListener("click",()=>{
   state.timeScale=Number(button.dataset.speed);if(state.combat)state.combat.setTimeScale(state.timeScale);
   for(const b of document.querySelectorAll("[data-speed]"))b.classList.toggle("active",b===button);

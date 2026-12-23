@@ -148,9 +148,11 @@ export function createCombat({ scene, projectilesGroup, effectsGroup, setupForma
         if (attacker.id === "bombardier") {
           const radius = attacker.definition.aoeRadius;
           for (const victim of units) {
-            if (!victim.alive || victim.team === attacker.team) continue;
+            if (!victim.alive) continue;
+            if (!attacker.definition.friendlyFire && victim.team === attacker.team) continue;
             const d = Math.hypot(victim.group.position.x - impact.x, victim.group.position.z - impact.z);
-            if (d <= radius) damage(attacker, victim, attacker.definition.damage * (1 - 0.5 * d / radius), impact);
+            const falloff = radius > 0 ? 1 - 0.5 * (d / radius) : 1;
+            if (d <= radius) damage(attacker, victim, attacker.definition.damage * falloff, impact);
           }
           effects.burst(impact, 0xf97316, radius);
         } else if (target.alive) damage(attacker, target);

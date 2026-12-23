@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { ARENA, UNITS } from "./units.js";
+import { createProjectilesAndEffectsController } from "./effects.js";
 
 const GRAVITY = 24;
 const MATCH_LIMIT = 180;
@@ -11,6 +12,7 @@ export function createCombat({ scene, projectilesGroup, effectsGroup, setupForma
   const units = [];
   const projectileItems = [];
   const effectsItems = [];
+  const effects = createProjectilesAndEffectsController(projectilesGroup, effectsGroup);
   let elapsed = 0;
   let timeScale = 1;
   let result = null;
@@ -25,7 +27,7 @@ export function createCombat({ scene, projectilesGroup, effectsGroup, setupForma
     return {
       id: entry.id, team: entry.team, definition, model, group: model.group,
       hp: definition.hp, maxHp: definition.hp, cooldown: 0, vy: 0,
-      alive: true, dying: false, deathElapsed: 0, flashElapsed: 0,
+      alive: true, dying: false, deathElapsed: 0, flashElapsed: 0, slowTimer: 0, speedMultiplier: 1,
       flashMaterials: [], lungeElapsed: 0, lungeDirection: new THREE.Vector3(),
       baseScale: model.group.scale.clone(), baseRotation: model.group.rotation.clone(),
       spawnPosition: model.group.position.clone(), phase: Math.random() * Math.PI * 2
@@ -97,43 +99,63 @@ export function createCombat({ scene, projectilesGroup, effectsGroup, setupForma
     unit.deathElapsed = 0;
     unit.group.userData.combatDying = true;
   }
-  function damage(attacker, target) {
-    const effectiveArmor = Math.max(0, target.definition.armor - attacker.definition.armorPierce);
-    const finalDamage = attacker.definition.damage * (1 - effectiveArmor);
-    target.hp -= finalDamage;
-    if (target.model.hpBarGroup) target.model.hpBarGroup.visible = true;
+  function damage(attacker, target, amount = attacker.definition.damage, origin = attacker.group.position) {
+    const armor = Math.max(0, target.definition.armor - attacker.definition.armorPierce);
+    target.hp -= amount * (1 - armor);
+    if (target.model.hpBarGroup) target.model.hpBarGroup.visible = showAllHp || target.id === "rhino" || target.hp < target.maxHp;
     if (target.model.hpBarFill) target.model.hpBarFill.scale.x = Math.max(0, target.hp / target.maxHp);
     flash(target);
-    const dx = target.group.position.x - attacker.group.position.x;
-    const dz = target.group.position.z - attacker.group.position.z;
-    const length = Math.hypot(dx, dz) || 1;
+    const dx = target.group.position.x - origin.x, dz = target.group.position.z - origin.z;
+    const dist = Math.hypot(dx, dz), nx = dist > 1e-5 ? dx / dist : 0, nz = dist > 1e-5 ? dz / dist : 1;
     const impulse = attacker.definition.knockback / target.definition.mass;
-    target.group.userData.kbx = (target.group.userData.kbx || 0) + dx / length * impulse;
-    target.group.userData.kbz = (target.group.userData.kbz || 0) + dz / length * impulse;
+    target.group.userData.kbx = (target.group.userData.kbx || 0) + nx * impulse;
+    target.group.userData.kbz = (target.group.userData.kbz || 0) + nz * impulse;
     if (attacker.definition.launchSpeed > 0) target.vy += attacker.definition.launchSpeed / Math.sqrt(target.definition.mass);
+    if (attacker.id === "spider") {
+      target.slowTimer = attacker.definition.slowDuration;
+      target.speedMultiplier = attacker.definition.slowMultiplier;
+      if (target.model.slowIndicator) target.model.slowIndicator.visible = target.slowTimer > 0;
+    }
+    const sparkColor = attacker.id === "acid_ant" ? 0x22c55e : attacker.id === "spider" ? 0xe2e8f0 : attacker.id === "bombardier" ? 0xf97316 : attacker.team === "blue" ? 0x2563eb : 0xdc2626;
+    effects.sparks(target.group.position, sparkColor);
     if (target.hp <= 0) beginDeath(target);
   }
   function attack(attacker, target) {
     attacker.cooldown = 1 / attacker.definition.attackSpeed;
-    attacker.lungeElapsed = 0.14;
-    attacker.lungeDirection.set(target.group.position.x - attacker.group.position.x, 0, target.group.position.z - attacker.group.position.z).normalize();
+    attacker.lungeElapsed = attacker.id === "mantis" ? 0.22 : 0.14;
+    attacker.lungeDirection.set(target.group.position.x - attacker.group.position.x, 0, target.group.position.z - attacker.group.position.z);
+    if (attacker.lungeDirection.length() > 1e-5) attacker.lungeDirection.normalize(); else attacker.lungeDirection.set(0, 0, 1);
+    if (Array.isArray(attacker.model.claws)) for (const claw of attacker.model.claws) if (claw?.rotation) claw.rotation.x = -0.7;
     if (attacker.id === "rhino") {
       const forward = new THREE.Vector2(Math.sin(attacker.group.rotation.y), Math.cos(attacker.group.rotation.y));
       for (const victim of units) {
         if (!victim.alive || victim.team === attacker.team) continue;
-        const dx = victim.group.position.x - attacker.group.position.x;
-        const dz = victim.group.position.z - attacker.group.position.z;
-        const dist = Math.hypot(dx, dz) || 1;
+        const dx = victim.group.position.x - attacker.group.position.x, dz = victim.group.position.z - attacker.group.position.z;
+        const dist = Math.hypot(dx, dz), nx = dist > 1e-5 ? dx / dist : 0, nz = dist > 1e-5 ? dz / dist : 1;
         const edgeDistance = dist - attacker.definition.radius - victim.definition.radius;
-        const dot = forward.x * dx / dist + forward.y * dz / dist;
-        if (edgeDistance <= attacker.definition.range && dot >= attacker.definition.cleaveDot) damage(attacker, victim);
+        if (edgeDistance <= attacker.definition.range && forward.x * nx + forward.y * nz >= attacker.definition.cleaveDot) damage(attacker, victim);
       }
-    } else {
-      const dx = target.group.position.x - attacker.group.position.x;
-      const dz = target.group.position.z - attacker.group.position.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist - attacker.definition.radius - target.definition.radius <= attacker.definition.range) damage(attacker, target);
+      return;
     }
+    const dx = target.group.position.x - attacker.group.position.x, dz = target.group.position.z - attacker.group.position.z;
+    const dist = Math.hypot(dx, dz), edgeDistance = dist - attacker.definition.radius - target.definition.radius;
+    if (edgeDistance > attacker.definition.range) return;
+    const ranged = attacker.definition.isRanged && ["acid_ant", "spider", "bombardier"].includes(attacker.id);
+    if (ranged) {
+      const origin = attacker.group.position.clone(); origin.y += 0.55;
+      const destination = target.group.position.clone(); destination.y += 0.45;
+      effects.launch(attacker.id, origin, destination, (impact) => {
+        if (attacker.id === "bombardier") {
+          const radius = attacker.definition.aoeRadius;
+          for (const victim of units) {
+            if (!victim.alive || victim.team === attacker.team) continue;
+            const d = Math.hypot(victim.group.position.x - impact.x, victim.group.position.z - impact.z);
+            if (d <= radius) damage(attacker, victim, attacker.definition.damage * (1 - 0.5 * d / radius), impact);
+          }
+          effects.burst(impact, 0xf97316, radius);
+        } else if (target.alive) damage(attacker, target);
+      });
+    } else damage(attacker, target);
   }
   function separate() {
     for (let i = 0; i < units.length; i++) {
@@ -214,14 +236,14 @@ export function createCombat({ scene, projectilesGroup, effectsGroup, setupForma
         const edgeDistance = dist - unit.definition.radius - target.definition.radius;
         if (edgeDistance > unit.definition.range) {
           unit.group.rotation.y = Math.atan2(dx, dz);
-          unit.group.position.x += dx / dist * unit.definition.moveSpeed * simDt;
+          unit.group.position.x += dx / dist * unit.definition.moveSpeed * unit.speedMultiplier * simDt;
           unit.group.position.z += dz / dist * unit.definition.moveSpeed * simDt;
           for (let i = 0; i < unit.model.legs.length; i++) unit.model.legs[i].rotation.z = Math.sin(elapsed * 9 + unit.phase + i) * 0.3;
         } else if (unit.cooldown <= 0 && unit.group.position.y <= 0.2) attack(unit, target);
       }
       if (unit.lungeElapsed > 0) {
         const dt = Math.min(simDt, unit.lungeElapsed);
-        unit.group.position.addScaledVector(unit.lungeDirection, 2.2 * dt);
+        unit.group.position.addScaledVector(unit.lungeDirection, (unit.id === "mantis" ? 5 : 2.2) * dt);
         unit.lungeElapsed -= dt;
       }
       clampUnit(unit);
@@ -247,7 +269,7 @@ export function createCombat({ scene, projectilesGroup, effectsGroup, setupForma
       unit.group.position.copy(unit.spawnPosition);
       unit.group.rotation.copy(unit.baseRotation);
       unit.group.scale.copy(unit.baseScale);
-      unit.hp = unit.maxHp; unit.cooldown = 0; unit.vy = 0;
+      unit.hp = unit.maxHp; unit.cooldown = 0; unit.vy = 0; unit.slowTimer = 0; unit.speedMultiplier = 1; if (unit.model.slowIndicator) unit.model.slowIndicator.visible = false;
       unit.alive = true; unit.dying = false; unit.deathElapsed = 0;
       unit.group.userData.combatDying = false;
       unit.group.userData.kbx = 0; unit.group.userData.kbz = 0;

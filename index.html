@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#dce9e3">
+  <meta name="theme-color" content="#cde8f4">
   <title>3D Insect Battle Simulator</title>
   <link rel="stylesheet" href="./style.css">
   <script type="importmap">
@@ -15,62 +15,114 @@
     }
   </script>
 </head>
-<body>
+<body class="mode-setup">
   <main id="app">
     <canvas id="arena" aria-label="Sân đấu côn trùng 3D"></canvas>
-    <header class="title-card">
-      <span class="eyebrow">SIMULATOR · ĐỢT 2</span>
-      <h1>3D Insect Battle</h1>
-      <p>Dàn trận · Giao chiến</p>
-    </header>
 
-    <section class="top-panel" aria-label="Ngân sách và quân số">
-      <div class="team-status blue-status">
-        <strong>Phe Xanh</strong>
-        <label for="blue-budget">Mật hoa</label>
-        <input id="blue-budget" type="number" min="0" step="1" value="500" inputmode="numeric">
-        <span>Còn <b id="blue-money">500</b></span>
-        <span>Quân <b id="blue-count">0 / 0</b></span>
+    <div class="hud-top">
+      <div class="hud-left">
+        <header class="title-card">
+          <div class="title-head">
+            <span class="eyebrow">TABS · DIORAMA 3D</span>
+            <h1>Insect Battle</h1>
+          </div>
+          <div class="preset-bar" aria-label="Trận đấu mẫu">
+            <span class="preset-label">Trận mẫu:</span>
+            <button type="button" data-preset="showcase12" class="preset-btn">12 Loài</button>
+            <button type="button" data-preset="antiair" class="preset-btn">Không Chiến</button>
+            <button type="button" data-preset="titans" class="preset-btn">Thủy Chiến</button>
+            <button type="button" data-preset="swarm" class="preset-btn">Bầy Kiến</button>
+          </div>
+        </header>
       </div>
-      <div class="team-status red-status">
-        <strong>Phe Đỏ</strong>
-        <label for="red-budget">Mật hoa</label>
-        <input id="red-budget" type="number" min="0" step="1" value="500" inputmode="numeric">
-        <span>Còn <b id="red-money">500</b></span>
-        <span>Quân <b id="red-count">0 / 0</b></span>
+
+      <div class="hud-center">
+        <div class="power-card" aria-label="Tương quan lực lượng">
+          <div class="power-meta">
+            <span class="power-blue"><b id="power-blue-label">Xanh 0</b></span>
+            <span id="battle-timer" class="battle-timer">DÀN TRẬN</span>
+            <span class="power-red"><b id="power-red-label">Đỏ 0</b></span>
+          </div>
+          <div class="power-track">
+            <div id="power-blue-fill" class="power-fill blue" style="width:50%"></div>
+            <div id="power-red-fill" class="power-fill red" style="width:50%"></div>
+          </div>
+        </div>
       </div>
-    </section>
+
+      <section class="top-panel" aria-label="Ngân sách và quân số">
+        <div class="team-status blue-status">
+          <strong>Phe Xanh</strong>
+          <label for="blue-budget">Mật</label>
+          <input id="blue-budget" type="number" min="0" step="50" value="1800" inputmode="numeric">
+          <span>Còn <b id="blue-money">1800</b></span>
+          <span>Quân <b id="blue-count">0 / 0</b></span>
+        </div>
+        <div class="team-status red-status">
+          <strong>Phe Đỏ</strong>
+          <label for="red-budget">Mật</label>
+          <input id="red-budget" type="number" min="0" step="50" value="1800" inputmode="numeric">
+          <span>Còn <b id="red-money">1800</b></span>
+          <span>Quân <b id="red-count">0 / 0</b></span>
+        </div>
+        <div class="utility-col">
+          <button type="button" id="toggle-audio" class="util-btn active" title="Bật/Tắt âm thanh (M)">Âm: Bật</button>
+          <button type="button" id="toggle-cam" class="util-btn" title="Đổi góc camera Rộng / Cận (C)">Cam: Rộng</button>
+          <button type="button" id="toggle-ui" class="util-btn" title="Chế độ điện ảnh ẩn UI (H)">Ẩn UI</button>
+        </div>
+      </section>
+    </div>
+
+    <button type="button" id="restore-ui" class="restore-ui-btn" hidden>Hiện UI (H)</button>
 
     <div id="notice" class="notice" role="status" aria-live="polite"></div>
     <div id="result-banner" class="result-banner" role="status" aria-live="polite" hidden></div>
 
     <nav class="bottom-panel" aria-label="Điều khiển trận đấu">
-      <div class="control-row">
-        <span class="control-label">Phe</span>
-        <button type="button" data-team="blue" class="team-choice blue-choice active">Xanh</button>
-        <button type="button" data-team="red" class="team-choice red-choice">Đỏ</button>
-        <span class="separator"></span>
-        <span class="control-label">Loài</span>
-        <button type="button" data-unit="ant" class="unit-choice active">Kiến Lính · 20</button>
-        <button type="button" data-unit="acid_ant" class="unit-choice">Kiến Axit · 50</button>
-        <button type="button" data-unit="spider" class="unit-choice">Nhện Lưới · 60</button>
-        <button type="button" data-unit="mantis" class="unit-choice">Bọ Ngựa · 140</button>
-        <button type="button" data-unit="bombardier" class="unit-choice">Bọ Pháo · 180</button>
-        <button type="button" data-unit="rhino" class="unit-choice">Bọ Hung · 350</button>
+      <div id="unit-info-strip" class="unit-info-strip">
+        <span id="info-role" class="role-badge">Bầy đàn</span>
+        <strong id="info-name">Kiến Lính</strong>
+        <span id="info-stats" class="info-stats">HP 45 · ATK 8 · Giáp 5% · Nặng 1.0</span>
+        <span id="info-summary" class="info-summary">Đánh theo bầy bọc sườn; đứng gần đồng đội tăng tốc cắn và kẹp chậm mồi.</span>
       </div>
+
+      <div class="setup-deck">
+        <div class="team-column" aria-label="Chọn phe">
+          <button type="button" data-team="blue" class="team-choice blue-choice active">Phe Xanh</button>
+          <button type="button" data-team="red" class="team-choice red-choice">Phe Đỏ</button>
+        </div>
+        <div class="unit-grid" aria-label="Chọn 12 loài côn trùng">
+          <button type="button" data-unit="ant" class="unit-choice active"><span class="u-top"><i class="u-dot" style="--dot:#b45309"></i><span class="u-name">Kiến Lính</span></span><span class="u-cost">20 mật</span></button>
+          <button type="button" data-unit="cockroach" class="unit-choice"><span class="u-top"><i class="u-dot" style="--dot:#78350f"></i><span class="u-name">Gián</span></span><span class="u-cost">35 mật</span></button>
+          <button type="button" data-unit="acid_ant" class="unit-choice"><span class="u-top"><i class="u-dot" style="--dot:#16a34a"></i><span class="u-name">Kiến Axit</span></span><span class="u-cost">50 mật</span></button>
+          <button type="button" data-unit="bee" class="unit-choice"><span class="u-top"><i class="u-dot" style="--dot:#d97706"></i><span class="u-name">Ong</span></span><span class="u-cost">65 mật</span></button>
+          <button type="button" data-unit="spider" class="unit-choice"><span class="u-top"><i class="u-dot" style="--dot:#7c3aed"></i><span class="u-name">Nhện</span></span><span class="u-cost">75 mật</span></button>
+          <button type="button" data-unit="butterfly" class="unit-choice"><span class="u-top"><i class="u-dot" style="--dot:#0284c7"></i><span class="u-name">Bướm</span></span><span class="u-cost">85 mật</span></button>
+          <button type="button" data-unit="grasshopper" class="unit-choice"><span class="u-top"><i class="u-dot" style="--dot:#65a30d"></i><span class="u-name">Châu Chấu</span></span><span class="u-cost">110 mật</span></button>
+          <button type="button" data-unit="mantis" class="unit-choice"><span class="u-top"><i class="u-dot" style="--dot:#15803d"></i><span class="u-name">Bọ Ngựa</span></span><span class="u-cost">140 mật</span></button>
+          <button type="button" data-unit="bombardier" class="unit-choice"><span class="u-top"><i class="u-dot" style="--dot:#ea580c"></i><span class="u-name">Bọ Pháo</span></span><span class="u-cost">180 mật</span></button>
+          <button type="button" data-unit="stag_beetle" class="unit-choice"><span class="u-top"><i class="u-dot" style="--dot:#991b1b"></i><span class="u-name">Bọ Kẹp</span></span><span class="u-cost">220 mật</span></button>
+          <button type="button" data-unit="centipede" class="unit-choice"><span class="u-top"><i class="u-dot" style="--dot:#9a3412"></i><span class="u-name">Rết</span></span><span class="u-cost">250 mật</span></button>
+          <button type="button" data-unit="rhino" class="unit-choice"><span class="u-top"><i class="u-dot" style="--dot:#713f12"></i><span class="u-name">Bọ Hung</span></span><span class="u-cost">350 mật</span></button>
+        </div>
+      </div>
+
       <div class="control-row actions-row">
-        <button type="button" data-action="fight" class="action-button fight-button">Bắt đầu (FIGHT)</button>
-        <button type="button" data-action="reset" class="action-button">Đặt lại (RESET)</button>
-        <button type="button" data-action="clear" class="action-button">Xóa hết (CLEAR)</button>
+        <button type="button" data-action="fight" class="action-button fight-button">Bắt đầu (Space)</button>
+        <button type="button" data-action="reset" class="action-button">Đặt lại</button>
+        <button type="button" data-action="clear" class="action-button">Xóa hết</button>
         <span class="separator"></span>
         <span class="control-label">Tốc độ</span>
         <button type="button" data-speed="0.2" class="speed-button">0.2x</button>
+        <button type="button" data-speed="0.5" class="speed-button">0.5x</button>
         <button type="button" data-speed="1" class="speed-button active">1x</button>
         <button type="button" data-speed="2" class="speed-button">2x</button>
+        <span class="separator"></span>
         <label class="hp-toggle" for="show-hp"><input id="show-hp" type="checkbox"> Hiện HP</label>
+        <label class="hp-toggle" for="show-callouts"><input id="show-callouts" type="checkbox" checked> Chữ kỹ năng</label>
       </div>
+      <div class="panel-hint">Kéo trái xoay · Shift+kéo pan · Cuộn zoom · Click trái/phải đặt/xóa · Phím C góc cam · H ẩn UI · M tắt tiếng</div>
     </nav>
-    <div class="hint">Kéo trái để xoay · Shift + kéo để pan · Click để đặt · Click phải để xóa</div>
   </main>
   <!-- Chạy qua HTTP server, ví dụ: python -m http.server 8000; không dùng file://. -->
   <script type="module" src="./src/main.js"></script>

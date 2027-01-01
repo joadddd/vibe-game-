@@ -37,6 +37,9 @@ export function buildDetailedPuddles({
   hash2,
   sunDirection
 }) {
+  if (TERRAIN_PUDDLES.length === 0) {
+    return { updateWaterActors() {}, triggerWaterRipple() {} };
+  }
   // Shared materials
   const wetMudAlpha = trackTex(createWetMudAlphaTexture());
   const wetMudMat = trackMat(
@@ -679,11 +682,12 @@ export function buildDetailedPuddles({
   // =========================================================================
   // 3 LIVING MINI DRAGONFLIES (Chuồn Chuồn Mini) PATROLLING & PERCHING!
   // =========================================================================
-  const dragonflies = [
+  const dragonflySpecs = [
     { color: 0x06b6d4, accent: 0x38bdf8, puddleIdx: 0, phase: 0.0 },
-    { color: 0xf97316, accent: 0xfbbf24, puddleIdx: 1, phase: 2.4 },
-    { color: 0x84cc16, accent: 0xbef264, puddleIdx: 2, phase: 4.5 }
-  ].map((spec, idx) => {
+    { color: 0xf97316, accent: 0xfbbf24, puddleIdx: 1 % TERRAIN_PUDDLES.length, phase: 2.4 },
+    { color: 0x84cc16, accent: 0xbef264, puddleIdx: 2 % TERRAIN_PUDDLES.length, phase: 4.5 }
+  ].slice(0, Math.max(1, Math.min(3, TERRAIN_PUDDLES.length + 1)));
+  const dragonflies = dragonflySpecs.map((spec, idx) => {
     const built = buildMiniDragonfly(spec.color, spec.accent);
     const home = TERRAIN_PUDDLES[spec.puddleIdx];
     const startPos = new THREE.Vector3(home.x + (idx === 0 ? -1.4 : 1.2), 1.35, home.z);

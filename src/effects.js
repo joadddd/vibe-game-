@@ -5,6 +5,7 @@ import { createSwarmVfx } from "./vfx/swarm.js";
 import { createPredatorsVfx } from "./vfx/predators.js";
 import { createTitansVfx } from "./vfx/titans.js";
 import { createWaterVfx } from "./vfx/water.js";
+import { createSoldiersVfx } from "./vfx/soldiers.js";
 
 const _waterUp = new THREE.Vector3(0, 1, 0);
 const _waterVelDir = new THREE.Vector3();
@@ -15,7 +16,8 @@ const PROJECTILES = Object.freeze({
   spider_web: { speed: 20, arc: 0.65, color: 0xffffff, trailColor: 0xf1f5f9, size: 0.18 },
   bombardier: { speed: 14, arc: 2.3, color: 0xf97316, trailColor: 0xfdba74, size: 0.26 },
   bee: { speed: 20, arc: 0.45, color: 0xfacc15, trailColor: 0xfef08a, size: 0.13 },
-  butterfly: { speed: 11.5, arc: 1.75, color: 0xfacc15, trailColor: 0xfef08a, size: 0.19 }
+  butterfly: { speed: 11.5, arc: 1.75, color: 0xfacc15, trailColor: 0xfef08a, size: 0.19 },
+  soldier_foam: { speed: 17.5, arc: 1.1, color: 0x22d3ee, trailColor: 0xa5f3fc, size: 0.22 }
 });
 
 export function createProjectilesAndEffectsController(projectilesGroup, effectsGroup) {
@@ -279,6 +281,63 @@ export function createProjectilesAndEffectsController(projectilesGroup, effectsG
     effects.push({ mesh: group, mat, targetGroup, elapsed: 0, duration, kind: "webNet" });
   }
 
+  // Crisp, tidy KO pop effect readable from wide view without obscuring nearby brawls!
+  function koBurstVfx(point, teamColor = 0xffffff, radius = 0.7) {
+    if (effects.length > MAX_EFFECTS) return;
+    const gy = getTerrainHeight(point.x, point.z);
+    const ring = new THREE.Mesh(
+      SHARED_GEOS.thinRing,
+      ownedMaterial(teamColor, 0.92, false, { side: THREE.DoubleSide, depthWrite: false })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(point.x, Math.max(gy + 0.06, point.y + 0.05), point.z);
+    ring.scale.setScalar(0.22);
+    ring.renderOrder = 5;
+    effectsGroup.add(ring);
+    effects.push({ mesh: ring, elapsed: 0, duration: 0.34, radius: Math.max(1.25, radius * 1.95), kind: "ring" });
+
+    for (let i = 0; i < 5; i++) {
+      const mat = ownedMaterial(i === 0 ? 0xffffff : teamColor, 0.95, true);
+      const piece = new THREE.Mesh(SHARED_GEOS.spark, mat);
+      const ang = (i / 5) * Math.PI * 2 + Math.random() * 0.4;
+      piece.position.set(point.x, Math.max(gy + 0.35, point.y + 0.35), point.z);
+      piece.scale.setScalar(1.25);
+      effectsGroup.add(piece);
+      effects.push({
+        mesh: piece,
+        velocity: new THREE.Vector3(Math.cos(ang) * 3.1, 2.4 + Math.random() * 1.6, Math.sin(ang) * 3.1),
+        elapsed: 0,
+        duration: 0.36,
+        kind: "spark"
+      });
+    }
+  }
+
+  // Fresh blades of grass kicked into the air on energetic dry-ground impacts!
+  function grassKickVfx(point, count = 5) {
+    if (effects.length > MAX_EFFECTS) return;
+    if (getWaterInfo(point.x, point.z).inWater) return;
+    const gy = getTerrainHeight(point.x, point.z);
+    const palette = [0x65a30d, 0x84cc16, 0x4d7c0f, 0xa3e635];
+    for (let i = 0; i < count; i++) {
+      const mat = ownedMaterial(palette[i % palette.length], 0.95, false, { side: THREE.DoubleSide });
+      const blade = new THREE.Mesh(SHARED_GEOS.confetti, mat);
+      const ang = Math.random() * Math.PI * 2;
+      blade.position.set(point.x + Math.cos(ang) * 0.28, gy + 0.14, point.z + Math.sin(ang) * 0.28);
+      blade.scale.set(0.55, 1.35, 1);
+      blade.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      effectsGroup.add(blade);
+      effects.push({
+        mesh: blade,
+        velocity: new THREE.Vector3(Math.cos(ang) * (1.8 + Math.random() * 2.2), 2.8 + Math.random() * 2.2, Math.sin(ang) * (1.8 + Math.random() * 2.2)),
+        spin: new THREE.Vector3(9, 11, 8),
+        elapsed: 0,
+        duration: 0.56,
+        kind: "confetti"
+      });
+    }
+  }
+
   function setShowCallouts(flag) {
     showCallouts = Boolean(flag);
   }
@@ -299,6 +358,7 @@ export function createProjectilesAndEffectsController(projectilesGroup, effectsG
   const swarmVfx = createSwarmVfx({ effectsGroup, effects, helpers });
   const predatorsVfx = createPredatorsVfx({ effectsGroup, effects, helpers });
   const titansVfx = createTitansVfx({ effectsGroup, effects, helpers });
+  const soldiersVfx = createSoldiersVfx({ effectsGroup, effects, helpers });
 
   function step(simDt) {
     const dt = Math.max(0, Number.isFinite(simDt) ? simDt : 0);
@@ -469,6 +529,10 @@ export function createProjectilesAndEffectsController(projectilesGroup, effectsG
       } else if (effect.kind === "decal") {
         const fade = t > 0.65 ? 1 - (t - 0.65) / 0.35 : 1;
         effect.mesh.material.opacity = effect.baseOpacity * fade;
+      } else if (effect.kind === "dangerZone") {
+        const pulse = 0.65 + 0.35 * Math.sin(effect.elapsed * 22);
+        const fade = t > 0.72 ? 1 - (t - 0.72) / 0.28 : 1;
+        effect.mesh.material.opacity = effect.baseOpacity * pulse * fade;
       } else if (effect.kind === "text") {
         effect.mesh.position.y += 1.45 * dt;
         const pop = t < 0.18 ? 0.6 + (t / 0.18) * 0.55 : 1.15 - (t - 0.18) * 0.2;
@@ -550,12 +614,15 @@ export function createProjectilesAndEffectsController(projectilesGroup, effectsG
     debris,
     silkLine,
     webNet,
+    koBurstVfx,
+    grassKickVfx,
     setShowCallouts,
     step,
     clear,
     ...swarmVfx,
     ...predatorsVfx,
     ...titansVfx,
-    ...waterVfx
+    ...waterVfx,
+    ...soldiersVfx
   };
 }

@@ -1,8 +1,9 @@
 import { TEAM_COLORS, UNITS } from "./units.js";
-import { disposeSharedAssets } from "./models/shared.js";
+import { disposeSharedAssets, teamRing, highlightRing, teamCrest } from "./models/shared.js";
 import { ant, acidAnt, cockroach, spider, mantis, grasshopper } from "./models/ground.js";
 import { bombardier, stagBeetle, centipede, rhino } from "./models/heavy.js";
 import { bee, butterfly } from "./models/flyers.js";
+import { soldierScout, soldierRifle, soldierSupport, soldierMedic } from "./models/soldiers.js";
 
 const BUILDERS = Object.freeze({
   ant,
@@ -16,16 +17,54 @@ const BUILDERS = Object.freeze({
   centipede,
   rhino,
   bee,
-  butterfly
+  butterfly,
+  soldier_scout: soldierScout,
+  soldier_rifle: soldierRifle,
+  soldier_support: soldierSupport,
+  soldier_medic: soldierMedic
+});
+
+// Deliberate silhouette-contrast multipliers so each species reads effortlessly at wide camera distance!
+const SILHOUETTE_PROFILE = Object.freeze({
+  ant: { sx: 0.92, sy: 0.84, sz: 0.92, crestY: 0.48, crestSize: 0.13 },
+  acid_ant: { sx: 0.98, sy: 0.94, sz: 1.02, crestY: 0.56, crestSize: 0.14 },
+  cockroach: { sx: 1.04, sy: 0.88, sz: 1.08, crestY: 0.44, crestSize: 0.15 },
+  bee: { sx: 1.08, sy: 1.08, sz: 1.08, crestY: 0.48, crestSize: 0.14 },
+  spider: { sx: 1.24, sy: 0.94, sz: 1.18, crestY: 0.62, crestSize: 0.17 },
+  butterfly: { sx: 1.14, sy: 1.1, sz: 1.14, crestY: 0.52, crestSize: 0.16 },
+  grasshopper: { sx: 1.04, sy: 1.14, sz: 1.08, crestY: 0.86, crestSize: 0.17 },
+  mantis: { sx: 1.08, sy: 1.24, sz: 1.08, crestY: 1.38, crestSize: 0.18 },
+  bombardier: { sx: 1.06, sy: 1.04, sz: 1.08, crestY: 0.72, crestSize: 0.17 },
+  stag_beetle: { sx: 1.08, sy: 1.06, sz: 1.14, crestY: 0.98, crestSize: 0.21 },
+  centipede: { sx: 1.06, sy: 1.04, sz: 1.08, crestY: 0.52, crestSize: 0.18 },
+  rhino: { sx: 1.14, sy: 1.14, sz: 1.16, crestY: 1.44, crestSize: 0.26 },
+  soldier_scout: { sx: 1.0, sy: 1.0, sz: 1.0, crestY: 1.54, crestSize: 0.13 },
+  soldier_rifle: { sx: 1.0, sy: 1.0, sz: 1.0, crestY: 1.54, crestSize: 0.13 },
+  soldier_support: { sx: 1.04, sy: 1.02, sz: 1.04, crestY: 1.56, crestSize: 0.14 },
+  soldier_medic: { sx: 1.0, sy: 1.0, sz: 1.0, crestY: 1.54, crestSize: 0.13 }
 });
 
 export function createInsectModel(id, team) {
-  if (!UNITS[id]) throw new Error("Unknown insect: " + id);
+  const def = UNITS[id];
+  if (!def) throw new Error("Unknown insect: " + id);
   const tint = TEAM_COLORS[team];
   if (typeof tint !== "number") throw new Error("Unknown team: " + team);
   const builder = BUILDERS[id];
   if (!builder) throw new Error("Unsupported insect: " + id);
-  return builder(team, tint);
+
+  const built = builder(team, tint);
+  const prof = SILHOUETTE_PROFILE[id] || { sx: 1, sy: 1, sz: 1, crestY: 0.65, crestSize: 0.16 };
+  built.group.scale.set(prof.sx, prof.sy, prof.sz);
+
+  // Clear wide-angle team readability: ground team ring + dorsal/helmet team crest + dynamic selection/target highlight!
+  const ringR = Math.max(0.55, def.radius * 1.12);
+  built.teamRing = teamRing(built.group, ringR, team, tint);
+  built.highlightRing = highlightRing(built.group, ringR);
+  const crestHost = built.isHumanModel && built.headPivot ? built.headPivot : (built.hoverGroup || built.group);
+  const crestY = built.isHumanModel && built.headPivot ? 0.3 : prof.crestY;
+  built.teamCrest = teamCrest(crestHost, crestY, prof.crestSize, team, tint);
+
+  return built;
 }
 
 export { disposeSharedAssets };

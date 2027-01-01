@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { getTerrainHeight, getWaterInfo } from "./terrain.js";
+import { getActiveMap, getSurfaceEffect, getTerrainHeight, getWaterInfo } from "./terrain.js";
 import { populateArenaFeatures } from "./env/props.js";
 
 const SUN_DIRECTION = new THREE.Vector3(-24, 44, 24).normalize();
@@ -73,9 +73,12 @@ export function createEnvironment(scene, arena) {
   const trackTex = (t) => { ownedTextures.push(t); return t; };
   const addRoot = (obj) => { scene.add(obj); rootObjects.push(obj); return obj; };
 
-  // 1. Skybox gradient + horizon fog (wide enough for 88x52 diorama + distant islands)
-  scene.background = new THREE.Color(0xcde8f4);
-  scene.fog = new THREE.Fog(0xd8eef5, 108, 285);
+  const mapCfg = getActiveMap();
+  const mapId = mapCfg.id;
+
+  // 1. Skybox gradient + horizon fog adapted to active map theme!
+  scene.background = new THREE.Color(mapCfg.fogColor);
+  scene.fog = new THREE.Fog(mapCfg.fogColor, 108, 285);
 
   const skyGeo = trackGeo(new THREE.SphereGeometry(350, 24, 16));
   const skyMat = trackMat(
@@ -84,10 +87,10 @@ export function createEnvironment(scene, arena) {
       depthWrite: false,
       fog: false,
       uniforms: {
-        uTopColor: { value: new THREE.Color(0x52a3e2) },
-        uMidColor: { value: new THREE.Color(0xa3daf4) },
-        uHorizonColor: { value: new THREE.Color(0xe6f5f6) },
-        uBottomColor: { value: new THREE.Color(0xc4e4ee) },
+        uTopColor: { value: new THREE.Color(mapCfg.skyTop) },
+        uMidColor: { value: new THREE.Color(mapCfg.skyMid) },
+        uHorizonColor: { value: new THREE.Color(mapCfg.skyHorizon) },
+        uBottomColor: { value: new THREE.Color(mapCfg.fogColor) },
         uSunColor: { value: new THREE.Color(0xfff5d6) },
         uSunDir: { value: SUN_DIRECTION.clone() }
       },
@@ -130,11 +133,11 @@ export function createEnvironment(scene, arena) {
   );
   addRoot(new THREE.Mesh(skyGeo, skyMat));
 
-  // 2. Three-point daylight rig (wide frustum covers 100% of 88x52 arena & outer trees!)
-  const hemiLight = new THREE.HemisphereLight(0xd4f0ff, 0x8da363, 1.3);
+  // 2. Crisp daylight rig with stronger shadow contrast so units pop clearly against the arena!
+  const hemiLight = new THREE.HemisphereLight(0xd4f0ff, 0x6f844c, 1.05);
   addRoot(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xfff2d8, 2.55);
+  const sunLight = new THREE.DirectionalLight(mapCfg.sunColor, mapCfg.sunIntensity || 2.65);
   sunLight.position.set(-32, 58, 32);
   sunLight.target.position.set(0, 0, 0);
   sunLight.castShadow = true;
@@ -160,10 +163,14 @@ export function createEnvironment(scene, arena) {
   const envGroup = addRoot(new THREE.Group());
   envGroup.name = "tabs-diorama-environment";
 
-  // 3. Ocean plane + animated island shoreline foam
+  // 3. Lower backdrop plane: sunlit diorama ocean surrounding the island
   const waterGeo = trackGeo(new THREE.PlaneGeometry(580, 580));
   const waterMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x5ab6dc, roughness: 0.22, metalness: 0.08 })
+    new THREE.MeshStandardMaterial({
+      color: 0x5ab6dc,
+      roughness: 0.22,
+      metalness: 0.08
+    })
   );
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
   waterMesh.rotation.x = -Math.PI / 2;
@@ -298,16 +305,18 @@ export function createEnvironment(scene, arena) {
   grassGeoRaw.dispose();
   grassGeo.computeVertexNormals();
 
-  const meadowPalette = [
-    new THREE.Color(0x83ba5d),
-    new THREE.Color(0x88be61),
-    new THREE.Color(0x8dc366),
-    new THREE.Color(0x7fb459)
-  ];
+  const meadowPalette = mapId === "rotten_log"
+    ? [new THREE.Color(0x6e8c45), new THREE.Color(0x76944b), new THREE.Color(0x64803d), new THREE.Color(0x7a964e)]
+    : mapId === "rocky_outcrop"
+      ? [new THREE.Color(0xb8a67a), new THREE.Color(0xa99a70), new THREE.Color(0x959d62), new THREE.Color(0xc2b285)]
+      : [new THREE.Color(0x7bb456), new THREE.Color(0x86be60), new THREE.Color(0x8ec665), new THREE.Color(0x72aa4e)];
   const sandMudColor = new THREE.Color(0x9a8966);
   const deepBedColor = new THREE.Color(0x1f434a);
   const trenchBedColor = new THREE.Color(0x0b2030);
-  const hillSunColor = new THREE.Color(0xa2d46e);
+  const hillSunColor = new THREE.Color(mapId === "rocky_outcrop" ? 0xd4c392 : 0xa9da6e);
+  const moistGrassColor = new THREE.Color(0x5b9445);
+  const logBridgeColor = new THREE.Color(0x825537);
+  const logBarkDark = new THREE.Color(0x6b442b);
   const gPos = grassGeo.attributes.position;
   const gColors = new Float32Array(gPos.count * 3);
   const tmpColor = new THREE.Color();
@@ -320,24 +329,31 @@ export function createEnvironment(scene, arena) {
     tmpColor.copy(meadowPalette[pick]);
 
     const water = getWaterInfo(cx, cz);
+    const surf = getSurfaceEffect(cx, cz);
     if (water.isAbyss || cy < -0.82) {
-      // Deepest dark ocean trench bed!
       tmpColor.copy(deepBedColor).lerp(trenchBedColor, THREE.MathUtils.clamp((-0.72 - cy) * 1.6, 0.45, 1.0));
     } else if (water.isDeep || cy < -0.28) {
-      // Deep navy-teal mid basin shelf!
       const deepT = THREE.MathUtils.clamp((-0.24 - cy) * 1.8, 0.4, 1.0);
       tmpColor.copy(sandMudColor).lerp(deepBedColor, deepT);
     } else if (water.inWater || cy < -0.04) {
-      // Sandy-pebble shallow wet shelf around pond banks!
       const wetT = Math.min(1, water.inWater ? 0.88 : (-0.04 - cy) * 6.5);
       tmpColor.lerp(sandMudColor, wetT);
-    } else if (cy > 0.28) {
-      // Warm sunlit grass highlight on knoll crests
-      tmpColor.lerp(hillSunColor, Math.min(0.42, (cy - 0.28) * 0.55));
+    } else if (surf.highGround && mapId === "rotten_log") {
+      // Distinct warm giant fallen-log bridge coloring for instant High-Ground visual readability!
+      const barkStripe = Math.sin(cz * 2.6 + cx * 0.15) * 0.5 + 0.5;
+      tmpColor.copy(logBridgeColor).lerp(logBarkDark, barkStripe * 0.45);
+    } else {
+      // Regional tonal variation (sunlit knoll crests vs lush moist lowland pockets!)
+      const zoneWave = Math.sin(cx * 0.08 + cz * 0.06) * Math.cos(cx * 0.05 - cz * 0.09);
+      if (cy > 0.28) {
+        tmpColor.lerp(hillSunColor, Math.min(0.48, (cy - 0.28) * 0.55));
+      } else if (zoneWave < -0.15 && mapId === "rain_garden") {
+        tmpColor.lerp(moistGrassColor, Math.min(0.32, (-zoneWave - 0.15) * 0.48));
+      }
     }
-    const patchWave = Math.sin(cx * 0.1 + cz * 0.09) * 0.03;
+    const patchWave = Math.sin(cx * 0.1 + cz * 0.09) * 0.035;
     const radial = Math.hypot(cx / (arena.halfWidth + 2.4), cz / (arena.halfDepth + 2.4));
-    tmpColor.multiplyScalar(1.03 + patchWave - Math.min(1, radial) * 0.08);
+    tmpColor.multiplyScalar(1.03 + patchWave - Math.min(1, radial) * 0.1);
     for (let k = 0; k < 3; k++) {
       gColors[(i + k) * 3] = tmpColor.r;
       gColors[(i + k) * 3 + 1] = tmpColor.g;
@@ -378,7 +394,7 @@ export function createEnvironment(scene, arena) {
     return mesh;
   }
 
-  const grassLipTier = buildBeveledTier(islandW + 0.35, islandD + 0.35, 0.3, -0.18, 0.9, cliffGrassMat, 1.01);
+  const grassLipTier = buildBeveledTier(islandW + 0.35, islandD + 0.35, 0.3, -0.18, 0.9, mapId === "rocky_outcrop" ? soilMat : cliffGrassMat, 1.01);
   grassLipTier.castShadow = false;
   envGroup.add(grassLipTier);
   envGroup.add(buildBeveledTier(islandW + 0.16, islandD + 0.16, 0.95, -0.46, 1.15, soilMat, 0.98));
@@ -469,7 +485,7 @@ export function createEnvironment(scene, arena) {
     swayProps.push({ obj: t, phase: i * 1.1, amp: 0.026 });
   });
 
-  // Rim decorative boulders & swaying grass tufts around 88x52
+  // Rim decorative boulders & swaying grass tufts
   for (let i = 0; i < 34; i++) {
     const side = i % 4;
     const t = hash2(i, 6.1, 501);

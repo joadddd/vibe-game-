@@ -6,12 +6,15 @@ const unit = (
   id, name, shortName, cost, hp, damage, attackSpeed, range, moveSpeed,
   mass, radius, armor, armorPierce, aoeRadius, friendlyFire,
   slowMultiplier, slowDuration, cleaveDot, knockback, launchSpeed,
-  isRanged, implemented, role, roleColor, summary
+  isRanged, implemented, role, roleColor, summary, extras = {}
 ) => Object.freeze({
   id, name, shortName, cost, hp, damage, attackSpeed, range, moveSpeed,
   mass, radius, armor, armorPierce, aoeRadius, friendlyFire,
   slowMultiplier, slowDuration, cleaveDot, knockback, launchSpeed,
-  isRanged, implemented, role, roleColor, summary
+  isRanged, implemented, role, roleColor, summary,
+  isHuman: false,
+  soldierRole: null,
+  ...extras
 });
 
 export const UNITS = Object.freeze({
@@ -86,8 +89,39 @@ export const UNITS = Object.freeze({
     16.0, 1.35, 0.55, 0, 0, false, 1, 0, 0.25, 22, 12.5, false, true,
     "Siêu Tank", "#713f12",
     "Giáp trước siêu cứng, bất động trước cú đạp; ủi hất tung văng xa lật ngửa (húc 2 lần lộn lại!)."
+  ),
+  // === TINY TOY SOLDIERS (4 Tactical Squad Roles!) ===
+  soldier_scout: unit(
+    "soldier_scout", "Lính Trinh Sát", "Trinh Sát", 75, 105, 10.5, 2.15, 14.0, 6.3,
+    1.4, 0.48, 0.08, 0.42, 0, false, 1, 0, 0, 1.4, 0, true, true,
+    "Trinh sát · MK12", "#0ea5e9",
+    "DMR MK12 giảm thanh (20 viên/băng) bắn bồi cực nhanh; bọc sườn, phát hiện sớm và đánh dấu +22% DMG.",
+    { isHuman: true, soldierRole: "scout" }
+  ),
+  soldier_rifle: unit(
+    "soldier_rifle", "Lính Cơ Động", "Cơ Động", 85, 130, 19.5, 1.58, 12.0, 5.7,
+    1.6, 0.5, 0.14, 0.32, 0, false, 1, 0, 0, 1.8, 0, true, true,
+    "Cơ động · M4A1", "#2563eb",
+    "M4A1/MK18 RIS II (30 viên/băng) bắn loạt 3 viên dồn dập; bọc sườn né giáp trước, quỳ nấp đá và nạp đạn chuẩn.",
+    { isHuman: true, soldierRole: "rifle" }
+  ),
+  soldier_support: unit(
+    "soldier_support", "Lính Yểm Trợ", "Yểm Trợ", 125, 165, 21.5, 1.48, 13.6, 4.3,
+    2.4, 0.56, 0.24, 0.46, 0, false, 0.72, 1.9, 0, 2.8, 0, true, true,
+    "Yểm trợ · M249", "#ea580c",
+    "Trung liên M249 SAW (48 viên/hộp) xả loạt 4 viên liên thanh áp chế; bung chân chống, yểm trợ đồng đội nạp đạn.",
+    { isHuman: true, soldierRole: "support" }
+  ),
+  soldier_medic: unit(
+    "soldier_medic", "Lính Hỗ Trợ", "Hỗ Trợ", 105, 120, 8.5, 1.15, 11.2, 5.3,
+    1.5, 0.5, 0.12, 0.2, 0, false, 0.45, 3.2, 0, 1.3, 0, true, true,
+    "Hỗ trợ · M320", "#10b981",
+    "M320 mở nòng ngang (4 viên bọt/lượt) bắn nhanh làm chậm bọ lao; ưu tiên cứu đồng đội bị ngã, trói tơ & hồi máu.",
+    { isHuman: true, soldierRole: "medic" }
   )
 });
+
+export const SOLDIER_IDS = Object.freeze(["soldier_scout", "soldier_rifle", "soldier_support", "soldier_medic"]);
 
 export const BATTLE_PRESETS = Object.freeze([
   {
@@ -179,6 +213,46 @@ export const BATTLE_PRESETS = Object.freeze([
       { id: "rhino", team: "red", x: 13.5, z: -8.8 },
       { id: "bombardier", team: "red", x: 22.0, z: -5.2 },
       { id: "bombardier", team: "red", x: 22.0, z: 3.8 }
+    ]
+  },
+  {
+    id: "squad_vs_rhino",
+    label: "Tiểu Đội vs Bọ Hung",
+    budget: 1200,
+    units: [
+      // 4-man Tactical Toy Soldier Squad (Trinh Sát + Cơ Động + Yểm Trợ + Hỗ Trợ) vs 1 Giant Rhino Beetle!
+      { id: "soldier_scout", team: "blue", x: -13.5, z: -1.8 },
+      { id: "soldier_rifle", team: "blue", x: -16.2, z: 2.2 },
+      { id: "soldier_support", team: "blue", x: -18.5, z: -3.6 },
+      { id: "soldier_medic", team: "blue", x: -19.2, z: 0.4 },
+      // Giant Backyard Boss
+      { id: "rhino", team: "red", x: 11.5, z: -0.5 }
+    ]
+  },
+  {
+    id: "platoon_vs_swarm",
+    label: "Đại Đội vs Bầy Bọ",
+    budget: 2000,
+    units: [
+      { id: "soldier_scout", team: "blue", x: -13.0, z: -7.5 },
+      { id: "soldier_scout", team: "blue", x: -13.0, z: 6.5 },
+      { id: "soldier_rifle", team: "blue", x: -16.0, z: -4.2 },
+      { id: "soldier_rifle", team: "blue", x: -16.0, z: 0.5 },
+      { id: "soldier_rifle", team: "blue", x: -16.0, z: 5.0 },
+      { id: "soldier_rifle", team: "blue", x: -16.5, z: -8.2 },
+      { id: "soldier_support", team: "blue", x: -20.5, z: -5.8 },
+      { id: "soldier_support", team: "blue", x: -20.5, z: 3.8 },
+      { id: "soldier_medic", team: "blue", x: -21.5, z: -2.0 },
+      { id: "soldier_medic", team: "blue", x: -21.5, z: 2.6 },
+      // Mixed Giant Insect Wave
+      { id: "rhino", team: "red", x: 12.5, z: -1.0 },
+      { id: "mantis", team: "red", x: 13.5, z: -7.5 },
+      { id: "spider", team: "red", x: 14.5, z: 6.5 },
+      { id: "grasshopper", team: "red", x: 15.5, z: 2.5 },
+      { id: "ant", team: "red", x: 11.0, z: -4.5 },
+      { id: "ant", team: "red", x: 11.0, z: 4.5 },
+      { id: "ant", team: "red", x: 12.5, z: 8.2 },
+      { id: "acid_ant", team: "red", x: 20.5, z: -3.5 }
     ]
   }
 ]);

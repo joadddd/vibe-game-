@@ -1,6 +1,13 @@
 import * as THREE from "three";
-import { TERRAIN_OBSTACLES, getTerrainHeight, getWaterInfo, isPlacementBlocked } from "../terrain.js";
+import {
+  TERRAIN_OBSTACLES,
+  getActiveMapId,
+  getTerrainHeight,
+  getWaterInfo,
+  isPlacementBlocked
+} from "../terrain.js";
 import { buildDetailedPuddles } from "./puddles.js";
+import { buildThemedObstacle, buildMapSpecialDecor } from "./maps.js";
 
 // Handcrafted low-poly TABS natural features for the 64x38 Meadow & Puddles diorama:
 // - Ultra-detailed living rain-puddles (delegated to ./puddles.js)
@@ -87,8 +94,18 @@ export function populateArenaFeatures({
     sunDirection
   });
 
-  // 2. Build blocking mossy boulders & fallen logs inside the arena
+  // 1b. Map-specific special surface landmarks (rotten-log bridge bark ribs & tall-grass hideout patches)
+  const mapId = getActiveMapId();
+  buildMapSpecialDecor({ mapId, envGroup, arena, trackGeo, trackMat, trackTex });
+
+  // 2. Build blocking boulders, fallen logs & themed map obstacles inside the arena
   TERRAIN_OBSTACLES.forEach((obs, idx) => {
+    const themed = buildThemedObstacle(obs, idx, { trackGeo, trackMat, makeToadstool });
+    if (themed) {
+      themed.name = obs.id;
+      envGroup.add(themed);
+      return;
+    }
     const gy = getTerrainHeight(obs.x, obs.z);
     if (obs.kind === "rock") {
       const rg = new THREE.Group();
@@ -197,14 +214,15 @@ export function populateArenaFeatures({
     }
   });
 
-  // 3. Rich non-blocking meadow scatter across 88x52: wildflowers, dandelions & autumn leaves
-  for (let i = 0; i < 135; i++) {
+  // 3. Rich non-blocking meadow scatter
+  const scatterCount = mapId === "rocky_outcrop" ? 70 : 120;
+  for (let i = 0; i < scatterCount; i++) {
     const fx = (hash2(i, 3.7, 401) - 0.5) * (arena.width - 3.0);
     const fz = (hash2(i, 8.9, 402) - 0.5) * (arena.depth - 3.0);
     if (getWaterInfo(fx, fz).inWater || isPlacementBlocked(fx, fz, 0.35)) continue;
     const fy = getTerrainHeight(fx, fz);
 
-    if (i % 7 === 0) {
+    if (i % 7 === 0 && mapId !== "rocky_outcrop") {
       // Fluffy swaying dandelion on slender green stalk!
       const dg = new THREE.Group();
       const stalk = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.024, 0.42, 4)), mossDarkMat);
@@ -217,12 +235,12 @@ export function populateArenaFeatures({
       dg.position.set(fx, fy, fz);
       envGroup.add(dg);
       swayProps.push({ obj: dg, phase: i * 0.7, amp: 0.11 });
-    } else if (i % 5 === 0) {
-      // Fallen warm autumn leaf flat on meadow
+    } else if (i % 4 === 0 || mapId === "rotten_log") {
+      // Fallen warm autumn leaf flat on ground
       const lf = new THREE.Mesh(leafGeo, leafAutumnMats[i % leafAutumnMats.length]);
       lf.rotation.x = -Math.PI / 2;
       lf.rotation.z = hash2(i, 2.2, 405) * Math.PI * 2;
-      lf.position.set(fx, fy + 0.012, fz);
+      lf.position.set(fx, fy + 0.014, fz);
       lf.scale.set(1.15, 0.75, 1);
       envGroup.add(lf);
     } else {
@@ -236,7 +254,7 @@ export function populateArenaFeatures({
       center.position.y = 0.004;
       fg.add(petal, center);
       fg.scale.setScalar(0.75 + hash2(i, 5.3, 404) * 0.48);
-      fg.position.set(fx, fy + 0.012, fz);
+      fg.position.set(fx, fy + 0.014, fz);
       envGroup.add(fg);
     }
   }

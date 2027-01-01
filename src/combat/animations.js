@@ -32,10 +32,11 @@ export function updateWingsAndHover(unit, elapsed, simDt, floorY) {
     let baseHover = unit.model.hoverHeight;
     if (unit.rootTimer > 0) baseHover = 0.28;
     else if (unit.id === "bee" && unit.beeDiving) baseHover = 0.38;
+    else if (unit.id === "butterfly" && unit.lowFlutterTimer > 0) baseHover = 0.34;
     const bob = unit.rootTimer > 0
       ? 0
       : unit.id === "butterfly"
-        ? -Math.sin(elapsed * 9.5 + unit.phase) * 0.18
+        ? -Math.sin(elapsed * (unit.lowFlutterTimer > 0 ? 6.5 : 9.5) + unit.phase) * (unit.lowFlutterTimer > 0 ? 0.08 : 0.18)
         : Math.sin(elapsed * 5 + unit.phase) * 0.09;
     unit.model.hoverGroup.position.y += (baseHover + bob - unit.model.hoverGroup.position.y) * Math.min(1, 10 * simDt);
   }
@@ -372,7 +373,8 @@ export function updateLegsAndBodyPose(unit, state) {
     }
   }
 
-  // Contact shadow shrinks softly when jumping/airborne, hugs hills, and hides in deep water or upside down
+  // Contact shadow + ground team ring + selection/target highlight ring
+  const groundMarkerY = groundY - unit.group.position.y + 0.024;
   if (unit.model.contactShadow) {
     const cs = unit.model.contactShadow;
     const hide = isFlipped || unit.flipAir || unit.flipRecoverAir || isGrappled || unit.dying || isDrowning || isSwimming || inDeepWater;
@@ -384,16 +386,53 @@ export function updateLegsAndBodyPose(unit, state) {
       cs.position.y = groundY - unit.group.position.y + 0.018;
     }
   }
+  if (unit.model.teamRing) {
+    const tr = unit.model.teamRing;
+    const hide = unit.dying || isGrappled;
+    tr.visible = !hide;
+    if (!hide) {
+      tr.position.y = Math.max(groundMarkerY, -0.04);
+    }
+  }
+  if (unit.model.highlightRing) {
+    const hr = unit.model.highlightRing;
+    const showGlow = !unit.dying && (unit.isSelected || unit.isHovered || (unit.targetGlowTimer || 0) > 0);
+    hr.visible = showGlow;
+    if (showGlow) {
+      hr.position.y = Math.max(groundMarkerY + 0.008, -0.032);
+      const pulse = 1 + Math.sin(elapsed * 10) * 0.07;
+      const baseR = Math.max(0.55, unit.definition.radius * 1.12);
+      hr.scale.setScalar(baseR * pulse);
+      if (hr.material?.color) {
+        hr.material.color.setHex(unit.isSelected ? 0xffffff : unit.isHovered ? 0xfef08a : 0xfb923c);
+        hr.material.opacity = unit.isSelected || unit.isHovered ? 0.94 : Math.min(0.85, (unit.targetGlowTimer || 0) * 2.2);
+      }
+    }
+  }
 
-  // Smooth elastic micro-recoil squash on damage (tactile hit feel without blinding white flash!)
+  // Tactile hit stagger tilt + alert target-acquired perk + elastic recoil squash!
   if (!unit.dying) {
-    if (unit.hitRecoil > 0.005) {
-      unit.hitRecoil *= Math.exp(-16 * simDt);
-      const sq = unit.hitRecoil * 0.085;
+    if (Math.abs(unit.hitTilt || 0) > 0.004 && !isFlipped && !isRighting && !unit.flipAir && !unit.flipRecoverAir) {
+      unit.group.rotation.z += unit.hitTilt * 0.35;
+      unit.hitTilt *= Math.exp(-13 * simDt);
+    } else if (unit.hitTilt) {
+      unit.hitTilt = 0;
+    }
+    if ((unit.alertTimer || 0) > 0) {
+      unit.alertTimer = Math.max(0, unit.alertTimer - simDt);
+      const perk = Math.sin((unit.alertTimer / 0.22) * Math.PI) * 0.08;
       unit.group.scale.set(
-        unit.baseScale.x * (1 + sq * 0.55),
+        unit.baseScale.x * (1 - perk * 0.4),
+        unit.baseScale.y * (1 + perk),
+        unit.baseScale.z * (1 - perk * 0.4)
+      );
+    } else if (unit.hitRecoil > 0.005) {
+      unit.hitRecoil *= Math.exp(-16 * simDt);
+      const sq = unit.hitRecoil * 0.1;
+      unit.group.scale.set(
+        unit.baseScale.x * (1 + sq * 0.58),
         unit.baseScale.y * (1 - sq),
-        unit.baseScale.z * (1 + sq * 0.55)
+        unit.baseScale.z * (1 + sq * 0.58)
       );
     } else if (unit.hitRecoil > 0) {
       unit.hitRecoil = 0;

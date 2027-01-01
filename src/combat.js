@@ -5,10 +5,12 @@ import {
   WATER_LEVEL,
   getTerrainHeight,
   getWaterInfo,
+  getSurfaceEffect,
   getWaterCapability,
   findVaultTargetAhead,
   computeObstacleAvoidSteer,
-  resolveObstacleCollision
+  resolveObstacleCollision,
+  hasCoverProtection
 } from "./terrain.js";
 import {
   computeLocalCorners,
@@ -21,15 +23,21 @@ import {
   computeFlankSteer
 } from "./combat/helpers.js";
 import { updateWingsAndHover, updateLegsAndBodyPose } from "./combat/animations.js";
+import { createSquadController } from "./combat/squadAI.js";
+import { updateSoldierPose } from "./combat/soldierAnimations.js";
 
 const GRAVITY = 24;
-const MATCH_LIMIT = 180;
+const MATCH_LIMIT = 95;
+const STALEMATE_LIMIT = 18;
 const DEATH_TIME = 0.6;
 const FLASH_TIME = 0.12;
 const _tmpVec = new THREE.Vector3();
 
 const NOOP_AUDIO = Object.freeze({
   playHit() {},
+  playBite() {},
+  playWingFlap() {},
+  playKO() {},
   playSlash() {},
   playRhinoLaunch() {},
   playBombardierPop() {},
@@ -45,6 +53,15 @@ const NOOP_AUDIO = Object.freeze({
   playWaterWade() {},
   playDrowningGurgle() {},
   playSteamSizzle() {},
+  playRifleBurst() {},
+  playHeavySupportShot() {},
+  playSuppressedShot() {},
+  playFoamLauncher() {},
+  playSquadWhistle() {},
+  playMedicHeal() {},
+  playMagOut() {},
+  playMagIn() {},
+  playBoltRack() {},
   playVictory() {}
 });
 
@@ -69,9 +86,16 @@ export function createCombat({
   let elapsed = 0;
   let timeScale = 1;
   let result = null;
+  let endReason = "";
   let running = false;
   let showAllHp = false;
   let hitstopTimer = 0;
+  let lastMatchDamageTime = 0;
+  const stats = {
+    kills: { blue: 0, red: 0 },
+    damage: { blue: 0, red: 0 },
+    recentImpacts: []
+  };
 
   function instantiate(entry) {
     const definition = UNITS[entry.id];
@@ -98,8 +122,10 @@ export function createCombat({
       attackAnimTimer: 0, attackAnimDuration: 0.38, combatCycle: phase,
       prevYaw: model.group.rotation.y, inCombatRange: false, beeDiving: false,
       hp: definition.hp, maxHp: definition.hp, cooldown: 0, vy: 0,
-      alive: true, dying: false, deathElapsed: 0, flashElapsed: 0, hitFlashCooldown: 0, hitRecoil: 0,
-      gustAnimTimer: 0, slowTimer: 0, speedMultiplier: 1,
+      alive: true, dying: false, deathElapsed: 0, flashElapsed: 0, hitFlashCooldown: 0, hitRecoil: 0, hitTilt: 0,
+      targetGlowTimer: 0, alertTimer: 0, lastTarget: null, isSelected: false, isHovered: false,
+      noProgressTimer: 0, lastTargetDist: Infinity, ignoreTarget: null, ignoreTargetTimer: 0, unstickCount: 0,
+      gustAnimTimer: 0, lowFlutterTimer: 0, gustFatigueCount: 0, markedTimer: 0, slowTimer: 0, speedMultiplier: 1,
       poisonTimer: 0, poisonDps: 0, poisonColor: 0x22c55e, poisonTick: 0,
       stunTimer: 0, blindTimer: 0, hasteTimer: 0, hasteMultiplier: 1, hasteDmgBonus: 1,
       pounceCooldown: 0, pounceBonus: false, evadeCooldown: 0, rearAimTimer: 0,
@@ -139,7 +165,9 @@ export function createCombat({
       if (!node.isMesh) return;
       if (node.geometry && node.userData.combatOwnedGeometry) node.geometry.dispose();
       const list = Array.isArray(node.material) ? node.material : [node.material];
-      for (const mat of list) if (mat && mat.userData.combatOwnedMaterial) mat.dispose();
+      for (const mat of list) {
+        if (mat && (mat.userData.combatOwnedMaterial || mat.userData.unitOwnedHighlight)) mat.dispose();
+      }
     });
   }
 
@@ -246,6 +274,10 @@ export function createCombat({
       const sub = unit.id === "spider" ? 0.11 : 0.2;
       return Math.max(baseFloor, waterInfo.waterY - sub) + Math.sin(timeNow * 5.8 + unit.phase) * 0.028;
     }
+    if (cap === "wade_slow" && waterInfo.isDeep) {
+      // Tiny Toy Soldiers wade chest-deep with helmet & weapon held above lake surface!
+      return Math.max(baseFloor, waterInfo.waterY - 0.34) + Math.sin(timeNow * 5.2 + unit.phase) * 0.025;
+    }
     return baseFloor;
   }
 
@@ -262,10 +294,12 @@ export function createCombat({
     let best = null, bestDistance = Infinity;
     let fallback = null, fallbackDistance = Infinity;
     const antiAir = canHitAirborne(attacker);
+    const ignore = attacker.ignoreTargetTimer > 0 ? attacker.ignoreTarget : null;
     for (const target of units) {
       if (!target.alive || target.team === attacker.team) continue;
       const d = Math.hypot(target.group.position.x - attacker.group.position.x, target.group.position.z - attacker.group.position.z);
-      if (!isAirborneTarget(target) || antiAir) {
+      const isIgnored = target === ignore;
+      if ((!isAirborneTarget(target) || antiAir) && !isIgnored) {
         if (d < bestDistance) { bestDistance = d; best = target; }
       } else if (d < fallbackDistance) {
         fallbackDistance = d;
@@ -340,6 +374,7 @@ export function createCombat({
     target.flipTimer = 0;
     target.flipDustTick = 0;
     target.rightingTimer = 0;
+    if (target.definition.isHuman) squadCtrl.notifyAllyFallen(target, elapsed);
   }
 
   function beginDeath(unit) {
@@ -354,15 +389,26 @@ export function createCombat({
     unit.dying = true;
     unit.deathElapsed = 0;
     unit.drownedDeath = Boolean(unit.isDrowning);
+    if (unit.definition.isHuman) squadCtrl.notifyAllyFallen(unit, elapsed);
+    const killerTeam = unit.team === "blue" ? "red" : "blue";
+    stats.kills[killerTeam] += 1;
     if (unit.drownedDeath) {
       const w = getWaterInfo(unit.group.position.x, unit.group.position.z);
       effects.drowningSinkVfx(unit.group.position, w.waterY, unit.definition.radius);
       onWaterRipple(unit.group.position.x, unit.group.position.z, 1.35);
       sfx.playDrowningGurgle();
+    } else {
+      effects.koBurstVfx(unit.group.position, unit.team === "blue" ? 0x3b82f6 : 0xef4444, unit.definition.radius);
+      sfx.playKO();
     }
     unit.group.userData.combatDying = true;
     if (unit.model.hpBarGroup) unit.model.hpBarGroup.visible = false;
     if (unit.model.contactShadow) unit.model.contactShadow.visible = false;
+    if (unit.model.teamRing) unit.model.teamRing.visible = false;
+    if (unit.model.highlightRing) unit.model.highlightRing.visible = false;
+    if (unit.model.coverArc) unit.model.coverArc.visible = false;
+    if (unit.model.alertChevron) unit.model.alertChevron.visible = false;
+    if (unit.model.handMagMesh) unit.model.handMagMesh.visible = false;
   }
 
   function applyPoison(target, dps, duration, color) {
@@ -423,9 +469,45 @@ export function createCombat({
       }
     }
 
+    // High-ground damage bonus on elevated terrain (e.g., Rotten Log bridge!)
+    if (!isDot && attacker) {
+      const aSurf = getSurfaceEffect(attacker.group.position.x, attacker.group.position.z);
+      if (aSurf.damageMult && aSurf.damageMult !== 1) amount *= aSurf.damageMult;
+      // Late-battle adrenaline keeps heavy tank duels decisive instead of dragging past 45s!
+      if (elapsed > 26) {
+        amount *= 1 + Math.min(0.65, (elapsed - 26) * 0.032);
+      }
+    }
+
+    // Scout tactical target mark bonus (+22% damage taken!)
+    if (!isDot && target.markedTimer > 0) {
+      amount *= 1.22;
+    }
+
+    // Tiny Toy Soldier directional obstacle cover protection (-35% incoming damage!)
+    if (!isDot && target.definition.isHuman && (target.sq?.inCover || hasCoverProtection(target, origin.x, origin.z))) {
+      amount *= 0.65;
+      if (amount >= 14) effects.floatingText(target.group.position, "CHẮN ĐÒN!", "#6ee7b7", 0.8);
+    }
+
     const baseArmor = target.armorShredTimer > 0 ? Math.max(0, target.definition.armor - 0.25) : target.definition.armor;
     const armor = isDot ? 0 : Math.max(0, baseArmor - (attacker ? attacker.definition.armorPierce : 0));
-    target.hp -= amount * (1 - armor);
+    const finalDmg = Math.max(0, amount * (1 - armor));
+    target.hp -= finalDmg;
+    lastMatchDamageTime = elapsed;
+    if (attacker) {
+      attacker.noProgressTimer = 0;
+      stats.damage[attacker.team] += finalDmg;
+      if (!isDot) {
+        stats.recentImpacts.push({
+          x: target.group.position.x,
+          z: target.group.position.z,
+          time: elapsed,
+          team: attacker.team
+        });
+        if (stats.recentImpacts.length > 24) stats.recentImpacts.shift();
+      }
+    }
     if (target.model.hpBarGroup && target.alive) {
       target.model.hpBarGroup.visible = showAllHp || target.id === "rhino" || target.hp < target.maxHp;
     }
@@ -433,16 +515,31 @@ export function createCombat({
 
     if (!isDot) {
       flash(target);
+      target.targetGlowTimer = Math.max(target.targetGlowTimer || 0, 0.42);
+      target.hitTilt = (Math.random() < 0.5 ? 1 : -1) * (amount >= 28 ? 0.6 : 0.32);
       if (attacker) {
         const heavy = attacker.id === "rhino" || attacker.id === "stag_beetle" || amount >= 40;
         const wTarget = getWaterInfo(target.group.position.x, target.group.position.z);
         const targetInWater = !isAirborneTarget(target) && wTarget.inWater;
         const kbWaterDamp = targetInWater ? 0.8 : 1.0;
-        if (!options.silent) sfx.playHit(heavy);
+        if (!options.silent) {
+          if (attacker.id === "ant" || attacker.id === "cockroach" || attacker.id === "spider" || attacker.id === "centipede") {
+            sfx.playBite();
+          } else {
+            sfx.playHit(heavy);
+          }
+        }
         if (targetInWater && !attacker.definition.isRanged) {
           effects.underwaterMeleeImpactVfx(target.group.position, nx, nz, wTarget.waterY, heavy);
           onWaterRipple(target.group.position.x, target.group.position.z, heavy ? 1.35 : 0.85);
           if (!options.silent) sfx.playWaterSplash(heavy);
+        } else if (!targetInWater && (heavy || amount >= 22)) {
+          effects.grassKickVfx(target.group.position, heavy ? 6 : 3);
+        }
+        // Tactile mini-hop stagger when lighter units take a solid blow on land
+        if (!options.skipKnockback && !targetInWater && target.definition.mass <= 2.4 && amount >= 16 && target.vy <= 0.1) {
+          target.vy = Math.max(target.vy, 2.2);
+          target.wasAirborne = true;
         }
         if (!options.skipKnockback) {
           if (attacker.id === "rhino") {
@@ -555,6 +652,9 @@ export function createCombat({
       const aw = getWaterInfo(attacker.group.position.x, attacker.group.position.z);
       if (aw.isDeep) cd *= 1.12; // Subtle hydrodynamic drag on underwater melee swings!
     }
+    if (elapsed > 26) {
+      cd /= 1 + Math.min(0.32, (elapsed - 26) * 0.015);
+    }
     attacker.cooldown = cd;
 
     const dx = target.group.position.x - attacker.group.position.x;
@@ -616,6 +716,7 @@ export function createCombat({
       destination.y += 0.45 + (target.model.hoverHeight || 0);
       effects.bombardierJetVfx(origin, nx, nz);
       sfx.playBombardierPop();
+      squadCtrl.addDangerZone(attacker, destination, attacker.definition.aoeRadius, 0, 0, false, 0.82, elapsed);
       effects.launch("bombardier", origin, destination, (impact) => {
         const radius = attacker.definition.aoeRadius;
         for (const victim of units) {
@@ -644,11 +745,13 @@ export function createCombat({
     if (attacker.id === "butterfly") {
       attacker.gustAnimTimer = 0.56;
       attacker.pitchAnim = -0.34;
+      attacker.gustFatigueCount = (attacker.gustFatigueCount || 0) + 1;
       const nx = dist > 1e-5 ? dx / dist : Math.sin(attacker.group.rotation.y);
       const nz = dist > 1e-5 ? dz / dist : Math.cos(attacker.group.rotation.y);
       const origin = attacker.group.position.clone();
       origin.y += attacker.model.hoverGroup?.position.y ?? attacker.model.hoverHeight ?? 1.2;
       sfx.playWindGust();
+      sfx.playWingFlap();
       effects.butterflyGustVfx(origin, nx, nz, attacker.team);
       effects.windWaterSprayVfx(origin, nx, nz, WATER_LEVEL);
       let hitCount = 0;
@@ -666,6 +769,7 @@ export function createCombat({
           damage(attacker, victim, attacker.definition.damage, attacker.group.position, { skipKnockback: true, silent: true });
           if (victim.alive) {
             applySlow(victim, 0.45, 3.2);
+            applyPoison(victim, 3, 2.0, 0x7dd3fc);
             victim.blindTimer = Math.max(victim.blindTimer, 2.6);
             const windPush = THREE.MathUtils.clamp(7.5 / Math.pow(victim.definition.mass, 0.7), 0.7, 7.5);
             victim.group.userData.kbx = (victim.group.userData.kbx || 0) + vnx * windPush;
@@ -674,7 +778,16 @@ export function createCombat({
           }
         }
       }
-      if (hitCount > 0) effects.floatingText(origin, "QUẠT GIÓ!", "#7dd3fc", 0.9);
+      // Realistic wing-gust fatigue: Butterfly periodically swoops low to catch wind (especially when solo), preventing eternal air-vs-ground stalls!
+      const hasGroundAlly = units.some((ally) => ally.alive && ally.team === attacker.team && !isFlyingUnit(ally));
+      const fatigueThreshold = hasGroundAlly ? 4 : 2;
+      if (attacker.gustFatigueCount >= fatigueThreshold) {
+        attacker.gustFatigueCount = 0;
+        attacker.lowFlutterTimer = hasGroundAlly ? 1.45 : 2.6;
+        if (!hasGroundAlly) effects.floatingText(origin, "HẠ CÁNH!", "#bae6fd", 0.84);
+      } else if (hitCount > 0) {
+        effects.floatingText(origin, "QUẠT GIÓ!", "#7dd3fc", 0.9);
+      }
       return;
     }
 
@@ -850,9 +963,20 @@ export function createCombat({
     if (result) return;
     const blue = units.some((u) => u.alive && u.team === "blue");
     const red = units.some((u) => u.alive && u.team === "red");
-    if ((!blue && !red) || elapsed >= MATCH_LIMIT) result = "draw";
-    else if (!red) result = "blue";
-    else if (!blue) result = "red";
+    const stale = elapsed - lastMatchDamageTime;
+    if (!blue && !red) {
+      result = "draw";
+      endReason = "Cả hai phe đều bị tiêu diệt";
+    } else if (!red) {
+      result = "blue";
+      endReason = "Phe Xanh quét sạch đối thủ";
+    } else if (!blue) {
+      result = "red";
+      endReason = "Phe Đỏ quét sạch đối thủ";
+    } else if (elapsed >= MATCH_LIMIT || stale >= STALEMATE_LIMIT) {
+      result = "draw";
+      endReason = stale >= STALEMATE_LIMIT ? "Hòa do bế tắc kéo dài" : "Hết giờ giao tranh";
+    }
     if (result) {
       running = false;
       sfx.playVictory(result);
@@ -861,10 +985,43 @@ export function createCombat({
     }
   }
 
+  const squadCtrl = createSquadController({
+    units,
+    effects,
+    sfx,
+    damageFn: damage,
+    applySlowFn: applySlow,
+    onWaterRipple,
+    onShake
+  });
+  squadCtrl.resetAll();
+
   function stepCombat(rawDt, camera = null) {
     const rawClamped = Math.min(Math.max(0, rawDt), 0.05);
     if (!running) {
-      if (result) effects.step(rawClamped);
+      if (result) {
+        effects.step(rawClamped);
+        // Surviving Tiny Toy Soldiers celebrate joyfully on victory!
+        for (const u of units) {
+          if (!u.alive || !u.definition.isHuman || u.team !== result || !u.sq) continue;
+          u.sq.state = "celebrate";
+          u.sq.crouchAmt = 0;
+          const gy = getTerrainHeight(u.group.position.x, u.group.position.z);
+          updateSoldierPose(u, {
+            elapsed: elapsed + rawClamped,
+            simDt: rawClamped,
+            groundY: gy,
+            floorY: gy,
+            isMoving: false,
+            isFlipped: false,
+            isRighting: false,
+            incapacitated: false,
+            prevX: u.group.position.x,
+            prevZ: u.group.position.z
+          });
+        }
+        elapsed += rawClamped;
+      }
       return result;
     }
     if (hitstopTimer > 0) {
@@ -875,6 +1032,16 @@ export function createCombat({
     const simDt = rawClamped * timeScale;
     if (simDt <= 0) return result;
     elapsed += simDt;
+    squadCtrl.stepDangerZones(simDt);
+
+    // Prune stale combat-impact markers older than 3.5s
+    while (stats.recentImpacts.length > 0 && elapsed - stats.recentImpacts[0].time > 3.5) {
+      stats.recentImpacts.shift();
+    }
+    const aliveCount = units.reduce((acc, u) => acc + (u.alive ? 1 : 0), 0);
+    const matchStale = elapsed - lastMatchDamageTime;
+    // Endgame pace boost keeps the last handful of units converging briskly across the 88x52 arena!
+    const endgameSpeedBoost = matchStale > 6.5 ? 1.42 : (aliveCount <= 8 || matchStale > 3.5) ? 1.24 : 1.0;
 
     for (const unit of units) {
       if (unit.hitFlashCooldown > 0) unit.hitFlashCooldown = Math.max(0, unit.hitFlashCooldown - simDt);
@@ -943,7 +1110,14 @@ export function createCombat({
       if (unit.jumpCooldown > 0) unit.jumpCooldown = Math.max(0, unit.jumpCooldown - simDt);
       if (unit.kickAnimTimer > 0) unit.kickAnimTimer = Math.max(0, unit.kickAnimTimer - simDt);
       if (unit.gustAnimTimer > 0) unit.gustAnimTimer = Math.max(0, unit.gustAnimTimer - simDt);
+      if (unit.lowFlutterTimer > 0) unit.lowFlutterTimer = Math.max(0, unit.lowFlutterTimer - simDt);
+      if (unit.markedTimer > 0) unit.markedTimer = Math.max(0, unit.markedTimer - simDt);
       if (unit.avoidLockTimer > 0) unit.avoidLockTimer = Math.max(0, unit.avoidLockTimer - simDt);
+      if (unit.targetGlowTimer > 0) unit.targetGlowTimer = Math.max(0, unit.targetGlowTimer - simDt);
+      if (unit.ignoreTargetTimer > 0) {
+        unit.ignoreTargetTimer = Math.max(0, unit.ignoreTargetTimer - simDt);
+        if (unit.ignoreTargetTimer === 0) unit.ignoreTarget = null;
+      }
 
       if (unit.sacrificing) {
         unit.sacrificeTimer -= simDt;
@@ -1024,15 +1198,22 @@ export function createCombat({
         }
         if (unit.flipAir) {
           unit.flipAir = false;
-          unit.flipTimer = unit.pendingFlipDuration || 2.2;
+          unit.flipTimer = unit.definition.isHuman ? Math.min(2.05, Math.max(1.65, unit.pendingFlipDuration || 1.85)) : (unit.pendingFlipDuration || 2.2);
           unit.flipDuration = unit.flipTimer;
           unit.flipDustTick = 0;
-          unit.group.rotation.x = 0;
-          unit.group.rotation.z = unit.flipSide * Math.PI;
+          if (unit.definition.isHuman) {
+            // Human lands supine on upper back/hips with slight lateral roll — NOT upside-down beetle roll!
+            unit.group.rotation.x = -Math.PI * 0.48;
+            unit.group.rotation.z = unit.flipSide * 0.18;
+            if (!waterNow.inWater) effects.grassKickVfx(unit.group.position, 6);
+          } else {
+            unit.group.rotation.x = 0;
+            unit.group.rotation.z = unit.flipSide * Math.PI;
+          }
           if (waterNow.inWater) {
             triggerBigWaterImpact(1.3);
           } else {
-            effects.puff(unit.group.position, 0xd6cfc2, 4, 0.25, 0.35);
+            effects.puff(unit.group.position, 0xd6cfc2, 5, 0.28, 0.38);
           }
         }
         if (unit.wasAirborne) {
@@ -1059,8 +1240,63 @@ export function createCombat({
       const flipNow = unit.flipTimer > 0;
       const rightNow = unit.rightingTimer > 0;
       const flipProgress = flipNow ? 1 - unit.flipTimer / Math.max(0.4, unit.flipDuration || 2.2) : 0;
+      const rightProgress = rightNow ? 1 - unit.rightingTimer / (unit.definition.isHuman ? 0.36 : 0.42) : 0;
 
-      if (unit.flipRecoverAir) {
+      if (unit.definition.isHuman && (unit.flipRecoverAir || unit.flipAir || flipNow || rightNow)) {
+        // AUTHENTIC HUMAN BIOMECHANICAL KNOCKDOWN -> SUPINE IMPACT -> TECHNICAL GET-UP!
+        if (unit.flipRecoverAir) {
+          // Mid-air recovery tuck (2nd Rhino hit lets soldier tuck & roll!)
+          unit.group.rotation.x += (-0.35 - unit.group.rotation.x) * Math.min(1, 10 * simDt);
+          unit.group.rotation.z *= Math.exp(-8 * simDt);
+        } else if (unit.flipAir) {
+          // Backward airborne launch arch: torso pitches backward ~-82 deg with slight shoulder twist
+          unit.group.rotation.x += (-1.42 - unit.group.rotation.x) * Math.min(1, 9 * simDt);
+          unit.group.rotation.z += (unit.flipSide * 0.24 - unit.group.rotation.z) * Math.min(1, 8 * simDt);
+        } else if (flipNow) {
+          unit.flipTimer = Math.max(0, unit.flipTimer - simDt);
+          unit.flipDustTick += simDt;
+          let targetPitch = -Math.PI * 0.48;
+          let targetRoll = unit.flipSide * 0.16;
+          if (flipProgress < 0.22) {
+            // Impact dissipation bounce on back/scapulae
+            const bt = flipProgress / 0.22;
+            targetPitch = -Math.PI * 0.48 + Math.sin(bt * Math.PI) * 0.14;
+            targetRoll = unit.flipSide * 0.14;
+          } else if (flipProgress < 0.44) {
+            // Supine wind-knocked-out recovery breath, rolling slightly onto hip
+            const dt2 = (flipProgress - 0.22) / 0.22;
+            targetPitch = -Math.PI * 0.47;
+            targetRoll = unit.flipSide * (0.14 + dt2 * 0.28);
+          } else if (flipProgress < 0.72) {
+            // Technical Get-Up Phase 1 (Post-Up): prop onto support hand & planted foot, torso sits up!
+            const pt = (flipProgress - 0.44) / 0.28;
+            const sm = pt * pt * (3 - 2 * pt);
+            targetPitch = THREE.MathUtils.lerp(-Math.PI * 0.47, -0.78, sm);
+            targetRoll = unit.flipSide * THREE.MathUtils.lerp(0.42, 0.28, sm);
+          } else {
+            // Technical Get-Up Phase 2 (Hip Bridge & Leg Sweep Under): rise into crouching combat lunge!
+            const st = (flipProgress - 0.72) / 0.28;
+            const sm = st * st * (3 - 2 * st);
+            targetPitch = THREE.MathUtils.lerp(-0.78, -0.14, sm);
+            targetRoll = unit.flipSide * THREE.MathUtils.lerp(0.28, 0.04, sm);
+            if (unit.flipDustTick >= 0.26) {
+              unit.flipDustTick = 0;
+              effects.puff(unit.group.position, 0xd6cfc2, 2, 0.14, 0.26);
+            }
+          }
+          unit.group.rotation.x += (targetPitch - unit.group.rotation.x) * Math.min(1, 13 * simDt);
+          unit.group.rotation.z += (targetRoll - unit.group.rotation.z) * Math.min(1, 12 * simDt);
+          if (unit.flipTimer <= 0) {
+            unit.rightingTimer = 0.36;
+            effects.puff(unit.group.position, 0xd6cfc2, 3, 0.16, 0.28);
+          }
+        } else if (rightNow) {
+          // Smooth extension from crouching combat base back upright (NO cartoon beetle hop!)
+          unit.rightingTimer = Math.max(0, unit.rightingTimer - simDt);
+          unit.group.rotation.x *= Math.exp(-14 * simDt);
+          unit.group.rotation.z *= Math.exp(-14 * simDt);
+        }
+      } else if (unit.flipRecoverAir) {
         const targetZ = unit.flipSide * Math.PI * 2;
         unit.group.rotation.z += (targetZ - unit.group.rotation.z) * Math.min(1, 11 * simDt);
         unit.group.rotation.x *= Math.exp(-6 * simDt);
@@ -1173,7 +1409,18 @@ export function createCombat({
         }
       }
 
-      if (isCoiling) {
+      if (unit.definition.isHuman && unit.stunTimer <= 0 && !unit.sacrificing && !incapacitated) {
+        const solRes = squadCtrl.stepSoldier(unit, {
+          simDt,
+          elapsed,
+          floorY,
+          waterNow,
+          endgameSpeedBoost,
+          matchStale,
+          nearestEnemyFn: nearestEnemy
+        });
+        isMoving = Boolean(solRes.isMoving);
+      } else if (isCoiling) {
         if (!unit.coilTarget || !unit.coilTarget.alive) {
           releaseCoil(unit);
         } else {
@@ -1428,6 +1675,7 @@ export function createCombat({
           unit.jumpCooldown = isAntiAir ? 2.0 : isVault ? 2.6 : 3.8;
           unit.pitchAnim = -0.45;
           sfx.playSpringJump();
+          sfx.playWingFlap();
           effects.grasshopperLeapVfx(unit.group.position, jnx, jnz);
         }
       } else if (unit.id === "grasshopper" && (unit.jumpAirActive || unit.vaultAirActive) && !incapacitated) {
@@ -1462,12 +1710,20 @@ export function createCombat({
           }
         }
       } else if (target && unit.stunTimer <= 0 && !unit.sacrificing && !incapacitated) {
+        // Trigger crisp alert perk animation when acquiring a brand-new target!
+        if (unit.lastTarget !== target) {
+          unit.lastTarget = target;
+          unit.alertTimer = 0.22;
+          unit.lastTargetDist = Infinity;
+          unit.noProgressTimer = 0;
+        }
         const dx = target.group.position.x - unit.group.position.x;
         const dz = target.group.position.z - unit.group.position.z;
         const dist = Math.hypot(dx, dz) || 1;
         const nx = dx / dist;
         const nz = dz / dist;
         const edgeDistance = dist - unit.definition.radius - target.definition.radius;
+        const surfNow = getSurfaceEffect(unit.group.position.x, unit.group.position.z);
         const inWaterGround = !isAirborneTarget(unit) && waterNow.inWater && unit.group.position.y <= floorY + 0.18;
         const waterSlow = !inWaterGround
           ? 1
@@ -1482,10 +1738,45 @@ export function createCombat({
                   : waterNow.isDeep
                     ? (unit.id === "rhino" ? 0.66 : unit.id === "stag_beetle" ? 0.58 : 0.55)
                     : (unit.id === "rhino" ? 0.82 : 0.68);
-        const moveMult = unit.speedMultiplier * waterSlow * (unit.hasteTimer > 0 ? unit.hasteMultiplier : 1);
+        const surfaceMoveMult = isAirborneTarget(unit) ? 1.0 : surfNow.moveMult;
+        if (unit.model.slowIndicator) {
+          unit.model.slowIndicator.visible = unit.slowTimer > 0 || unit.rootTimer > 0 || (!isAirborneTarget(unit) && surfNow.sticky);
+        }
+        const flutterSlow = unit.id === "butterfly" && unit.lowFlutterTimer > 0 ? 0.42 : 1.0;
+        const moveMult = unit.speedMultiplier * waterSlow * surfaceMoveMult * flutterSlow * endgameSpeedBoost * (unit.hasteTimer > 0 ? unit.hasteMultiplier : 1);
         const isRooted = unit.rootTimer > 0;
         const targetAirborne = isAirborneTarget(target);
         const canMeleeNow = canMeleeHitTarget(unit, target);
+
+        // Anti-stall & unstick monitor: if unable to close distance to target for >1.6s, flip detour side or switch targets!
+        if (edgeDistance > unit.definition.range && !isRooted) {
+          if (dist < unit.lastTargetDist - 0.18) {
+            unit.lastTargetDist = dist;
+            unit.noProgressTimer = Math.max(0, unit.noProgressTimer - simDt * 1.5);
+          } else {
+            unit.noProgressTimer += simDt;
+            if (unit.noProgressTimer >= 1.55) {
+              unit.avoidSide = -(unit.avoidSide || 1);
+              unit.avoidLockTimer = 1.1;
+              unit.unstickCount++;
+              // Small lateral sidestep nudge to break stubborn rock/log corners
+              unit.group.position.x += (-nz * unit.avoidSide) * 0.24;
+              unit.group.position.z += (nx * unit.avoidSide) * 0.24;
+              if (unit.noProgressTimer >= 2.75) {
+                unit.ignoreTarget = target;
+                unit.ignoreTargetTimer = 2.6;
+                unit.noProgressTimer = 0;
+                unit.lastTargetDist = Infinity;
+              } else {
+                unit.noProgressTimer = 0.7;
+                unit.lastTargetDist = dist;
+              }
+            }
+          }
+        } else {
+          unit.noProgressTimer = 0;
+          unit.lastTargetDist = dist;
+        }
 
         if (unit.id === "grasshopper" && targetAirborne && unit.jumpCooldown <= 0 && !isRooted && unit.group.position.y <= floorY + 0.12 && edgeDistance <= 6.8) {
           unit.jumpWindup = 0.18;
@@ -1496,6 +1787,7 @@ export function createCombat({
           unit.jumpWindup = 0.18;
           unit.jumpTarget = target;
           unit.group.rotation.y = Math.atan2(dx, dz);
+          squadCtrl.addDangerZone(unit, target.group.position, 2.6, nx, nz, false, 0.72, elapsed);
         } else if (unit.id === "rhino" && !targetAirborne && unit.chargeCooldown <= 0 && !isRooted && edgeDistance >= 3.2 && edgeDistance <= 8.5) {
           unit.chargeTimer = 1.05;
           unit.chargeCooldown = 6.2;
@@ -1504,6 +1796,7 @@ export function createCombat({
           unit.chargeHitSet = new Set();
           unit.group.rotation.y = Math.atan2(dx, dz);
           effects.puff(unit.group.position, 0xe7d8b9, 5, 0.3, 0.42);
+          squadCtrl.addDangerZone(unit, unit.group.position, 2.8, nx, nz, true, 0.95, elapsed);
         } else if (unit.id === "stag_beetle" && !targetAirborne && unit.grappleCooldown <= 0 && !isRooted && edgeDistance <= 2.0 && target.alive && !target.constrictedBy && !target.grappledBy && !target.flipAir && !target.flipRecoverAir && target.flipTimer <= 0) {
           unit.grappleTimer = unit.grappleDuration || 1.25;
           unit.grappleCooldown = 5.6;
@@ -1528,6 +1821,7 @@ export function createCombat({
           const dest = target.group.position.clone();
           dest.y += 0.35 + (target.model.hoverHeight || 0);
           sfx.playWebZip();
+          squadCtrl.addDangerZone(unit, target.group.position, 2.1, nx, nz, false, 0.65, elapsed);
           effects.silkLine(origin, dest, 0.32);
           effects.puff(origin, 0xf8fafc, 3, 0.14, 0.25);
           const webTarget = target;
@@ -1560,6 +1854,7 @@ export function createCombat({
           unit.group.userData.kbz = (unit.group.userData.kbz || 0) + nz * 11;
           unit.group.rotation.y = Math.atan2(dx, dz);
           sfx.playSpringJump();
+          squadCtrl.addDangerZone(unit, target.group.position, 2.2, nx, nz, false, 0.6, elapsed);
           effects.puff(unit.group.position, 0x9c968d, 3, 0.18, 0.3);
         } else if (edgeDistance > unit.definition.range) {
           if (!isRooted) {
@@ -1604,7 +1899,7 @@ export function createCombat({
           }
         } else {
           unit.inCombatRange = true;
-          const kiteDist = unit.id === "acid_ant" ? 3.2 : unit.id === "bombardier" ? 3.0 : unit.id === "butterfly" ? 3.6 : 0;
+          const kiteDist = (matchStale > 4.0 || unit.lowFlutterTimer > 0) ? 0 : (unit.id === "acid_ant" ? 3.2 : unit.id === "bombardier" ? 3.0 : unit.id === "butterfly" ? 3.4 : 0);
           if (!isRooted && unit.cooldown > 0 && kiteDist > 0 && dist < kiteDist) {
             isMoving = true;
             const kiteSpeed = unit.id === "butterfly" ? 0.75 : 0.65;
@@ -1738,26 +2033,45 @@ export function createCombat({
         }
       }
 
-      updateLegsAndBodyPose(unit, {
-        elapsed,
-        simDt,
-        groundY,
-        floorY,
-        isMoving,
-        isCoiling,
-        isGrappling,
-        isGrappled,
-        isFlipped: flipNow,
-        isRighting: rightNow,
-        flipProgress,
-        incapacitated,
-        isDrowning: unit.isDrowning,
-        isSwimming: unit.isSwimming,
-        inDeepWater: Boolean(inWaterGrounded && waterNow.isDeep),
-        prevX,
-        prevZ,
-        kbSpeed
-      });
+      if (unit.definition.isHuman) {
+        updateSoldierPose(unit, {
+          elapsed,
+          simDt,
+          groundY,
+          floorY,
+          isMoving,
+          isFlipped: flipNow,
+          isRighting: rightNow,
+          flipProgress,
+          rightProgress,
+          incapacitated,
+          isDrowning: unit.isDrowning,
+          inDeepWater: Boolean(inWaterGrounded && waterNow.isDeep),
+          prevX,
+          prevZ
+        });
+      } else {
+        updateLegsAndBodyPose(unit, {
+          elapsed,
+          simDt,
+          groundY,
+          floorY,
+          isMoving,
+          isCoiling,
+          isGrappling,
+          isGrappled,
+          isFlipped: flipNow,
+          isRighting: rightNow,
+          flipProgress,
+          incapacitated,
+          isDrowning: unit.isDrowning,
+          isSwimming: unit.isSwimming,
+          inDeepWater: Boolean(inWaterGrounded && waterNow.isDeep),
+          prevX,
+          prevZ,
+          kbSpeed
+        });
+      }
 
       if (unit.lungeElapsed > 0) {
         const dt = Math.min(simDt, unit.lungeElapsed);
@@ -1799,17 +2113,32 @@ export function createCombat({
 
   function startBattle() {
     if (units.filter((u) => u.alive).every((u) => u.team === "blue") || units.filter((u) => u.alive).every((u) => u.team === "red")) {
-      result = "draw"; onEnd(result); return result;
+      result = "draw"; endReason = "Thiếu một phe tham chiến"; onEnd(result); return result;
     }
-    elapsed = 0; result = null; running = true; hitstopTimer = 0;
-    for (const unit of units) unit.cooldown = 0;
+    elapsed = 0; result = null; endReason = ""; running = true; hitstopTimer = 0; lastMatchDamageTime = 0;
+    stats.kills.blue = 0; stats.kills.red = 0;
+    stats.damage.blue = 0; stats.damage.red = 0;
+    stats.recentImpacts.length = 0;
+    for (const unit of units) {
+      unit.cooldown = 0;
+      unit.markedTimer = 0;
+      unit.noProgressTimer = 0;
+      unit.lastTargetDist = Infinity;
+      unit.ignoreTarget = null;
+      unit.ignoreTargetTimer = 0;
+      unit.unstickCount = 0;
+    }
+    squadCtrl.resetAll();
     return null;
   }
 
   function resetBattle() {
     clearDynamic();
     effects.clear();
-    result = null; elapsed = 0; running = false; hitstopTimer = 0;
+    result = null; endReason = ""; elapsed = 0; running = false; hitstopTimer = 0; lastMatchDamageTime = 0;
+    stats.kills.blue = 0; stats.kills.red = 0;
+    stats.damage.blue = 0; stats.damage.red = 0;
+    stats.recentImpacts.length = 0;
     for (const unit of [...units]) {
       restoreFlash(unit);
       unit.coilTarget = null;
@@ -1854,7 +2183,17 @@ export function createCombat({
         unit.model.contactShadow.position.y = 0.014;
       }
       unit.hp = unit.maxHp; unit.cooldown = 0; unit.vy = 0; unit.slowTimer = 0; unit.speedMultiplier = 1;
-      unit.hitFlashCooldown = 0; unit.hitRecoil = 0; unit.gustAnimTimer = 0;
+      unit.hitFlashCooldown = 0; unit.hitRecoil = 0; unit.hitTilt = 0; unit.gustAnimTimer = 0; unit.lowFlutterTimer = 0; unit.gustFatigueCount = 0; unit.markedTimer = 0;
+      unit.targetGlowTimer = 0; unit.alertTimer = 0; unit.lastTarget = null;
+      unit.noProgressTimer = 0; unit.lastTargetDist = Infinity; unit.ignoreTarget = null; unit.ignoreTargetTimer = 0; unit.unstickCount = 0;
+      if (unit.model.teamRing) unit.model.teamRing.visible = true;
+      if (unit.model.highlightRing) unit.model.highlightRing.visible = false;
+      if (unit.model.coverArc) unit.model.coverArc.visible = false;
+      if (unit.model.alertChevron) unit.model.alertChevron.visible = false;
+      if (unit.model.handMagMesh) unit.model.handMagMesh.visible = false;
+      if (unit.model.magPivot) unit.model.magPivot.visible = true;
+      if (unit.model.feedCoverPivot) unit.model.feedCoverPivot.rotation.x = 0;
+      if (unit.model.barrelSwingPivot) unit.model.barrelSwingPivot.rotation.y = 0;
       if (unit.model.slowIndicator) unit.model.slowIndicator.visible = false;
       unit.walkPhase = unit.phase; unit.combatCycle = unit.phase;
       unit.attackAnimTimer = 0; unit.attackAnimDuration = 0.38;
@@ -1884,6 +2223,7 @@ export function createCombat({
       if (unit.model.hpBarFill) unit.model.hpBarFill.scale.x = 1;
       if (unit.group.parent !== scene) scene.add(unit.group);
     }
+    squadCtrl.resetAll();
   }
 
   function clearAll() {
@@ -1913,6 +2253,55 @@ export function createCombat({
   }
   function getResult() { return result; }
   function getUnits() { return units; }
+  function getStats() {
+    let blueAlive = 0, redAlive = 0, blueTotal = 0, redTotal = 0;
+    let squadEvades = 0, squadCovers = 0, squadHeals = 0, squadSignals = 0, squadReloads = 0;
+    for (const u of units) {
+      if (u.team === "blue") { blueTotal++; if (u.alive) blueAlive++; }
+      else { redTotal++; if (u.alive) redAlive++; }
+      if (u.sq) {
+        squadEvades += u.sq.evadeCount || 0;
+        squadCovers += u.sq.coverCount || 0;
+        squadHeals += u.sq.healCount || 0;
+        squadSignals += u.sq.signalCount || 0;
+        squadReloads += u.sq.reloadCount || 0;
+      }
+    }
+    return {
+      elapsed,
+      result,
+      endReason,
+      kills: { ...stats.kills },
+      damage: { blue: Math.round(stats.damage.blue), red: Math.round(stats.damage.red) },
+      blueAlive,
+      redAlive,
+      blueTotal,
+      redTotal,
+      squadTelemetry: { evades: squadEvades, covers: squadCovers, heals: squadHeals, signals: squadSignals, reloads: squadReloads },
+      staleTime: Math.max(0, elapsed - lastMatchDamageTime),
+      recentImpacts: stats.recentImpacts
+    };
+  }
+  function syncHighlightRingImmediate(u) {
+    if (!u.model?.highlightRing) return;
+    const active = u.alive && (u.isSelected || u.isHovered || u.targetGlowTimer > 0);
+    u.model.highlightRing.visible = active;
+    if (active && u.model.highlightRing.material?.color) {
+      u.model.highlightRing.material.color.setHex(u.isSelected ? 0xfef08a : u.isHovered ? 0xffffff : 0xfb923c);
+    }
+  }
+  function setSelectedUnit(selected) {
+    for (const u of units) {
+      u.isSelected = u === selected;
+      syncHighlightRingImmediate(u);
+    }
+  }
+  function setHoveredUnit(hovered) {
+    for (const u of units) {
+      u.isHovered = u === hovered;
+      syncHighlightRingImmediate(u);
+    }
+  }
   function addProjectile(mesh, velocity, lifetime = 2) {
     projectilesGroup.add(mesh);
     projectileItems.push({ mesh, velocity: velocity.clone(), lifetime });
@@ -1932,6 +2321,9 @@ export function createCombat({
     setShowCallouts,
     getResult,
     getUnits,
+    getStats,
+    setSelectedUnit,
+    setHoveredUnit,
     addProjectile,
     addEffect,
     get elapsed() { return elapsed; },

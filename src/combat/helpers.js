@@ -22,6 +22,11 @@ export function computeLocalCorners(id, model) {
     if (model.hpBarGroup) model.hpBarGroup.traverse((n) => skip.add(n));
     if (model.slowIndicator) model.slowIndicator.traverse((n) => skip.add(n));
     if (model.contactShadow) model.contactShadow.traverse((n) => skip.add(n));
+    if (model.teamRing) model.teamRing.traverse((n) => skip.add(n));
+    if (model.highlightRing) model.highlightRing.traverse((n) => skip.add(n));
+    if (model.teamCrest) model.teamCrest.traverse((n) => skip.add(n));
+    if (model.coverArc) model.coverArc.traverse((n) => skip.add(n));
+    if (model.alertChevron) model.alertChevron.traverse((n) => skip.add(n));
     const g = model.group;
     const savedPos = g.position.clone();
     const savedRot = g.rotation.clone();
@@ -81,7 +86,8 @@ export function isAirborneTarget(unit) {
   return Boolean(
     unit && unit.alive && isFlyingUnit(unit) &&
     !unit.flipAir && !unit.flipRecoverAir && unit.flipTimer <= 0 &&
-    unit.rootTimer <= 0 && !unit.constrictedBy && !unit.grappledBy && !unit.beeDiving
+    unit.rootTimer <= 0 && !unit.constrictedBy && !unit.grappledBy && !unit.beeDiving &&
+    !(unit.lowFlutterTimer > 0)
   );
 }
 

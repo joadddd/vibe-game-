@@ -7,18 +7,23 @@ export function createAudioController() {
   let noiseWhite = null;
   let noisePink = null;
   let muted = false;
+  let volume = 0.78;
   let timeScale = 1;
   const lastPlayed = new Map();
 
+  function effectiveGain() {
+    return muted ? 0 : 0.36 * volume;
+  }
+
   function ensureContext() {
-    if (muted) return null;
+    if (muted || volume <= 0.001) return null;
     if (!ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
       try {
         ctx = new AudioCtx();
         masterGain = ctx.createGain();
-        masterGain.gain.value = 0.28;
+        masterGain.gain.value = effectiveGain();
         masterGain.connect(ctx.destination);
         noiseWhite = createNoise(ctx, 1.2, false);
         noisePink = createNoise(ctx, 1.2, true);
@@ -552,17 +557,312 @@ export function createAudioController() {
     });
   }
 
+  function playBite() {
+    if (!canTrigger("bite", 65)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor() * (0.9 + Math.random() * 0.22);
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(920 * p, now);
+    osc.frequency.exponentialRampToValueAtTime(240 * p, now + 0.048);
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    osc.connect(g);
+    g.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 0.06);
+  }
+
+  function playWingFlap() {
+    if (!canTrigger("wing", 140)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor();
+    const n = c.createBufferSource();
+    n.buffer = noisePink;
+    const bp = c.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(340 * p, now);
+    bp.frequency.linearRampToValueAtTime(620 * p, now + 0.08);
+    bp.Q.value = 2.2;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.01, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    n.connect(bp);
+    bp.connect(g);
+    g.connect(masterGain);
+    n.start(now);
+    n.stop(now + 0.14);
+  }
+
+  function playKO() {
+    if (!canTrigger("ko", 75)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor();
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(390 * p, now);
+    osc.frequency.exponentialRampToValueAtTime(115 * p, now + 0.13);
+    g.gain.setValueAtTime(0.28, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    osc.connect(g);
+    g.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
+  function playRifleBurst() {
+    if (!canTrigger("rifle", 38)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor();
+    const n = c.createBufferSource();
+    n.buffer = noisePink;
+    const f = c.createBiquadFilter();
+    f.type = "bandpass";
+    f.frequency.setValueAtTime(1700 * p, now);
+    f.Q.value = 1.6;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    n.connect(f);
+    f.connect(g);
+    g.connect(masterGain);
+    n.start(now);
+    n.stop(now + 0.07);
+
+    const osc = c.createOscillator();
+    const og = c.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(640 * p, now);
+    osc.frequency.exponentialRampToValueAtTime(180 * p, now + 0.05);
+    og.gain.setValueAtTime(0.18, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    osc.connect(og);
+    og.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 0.06);
+  }
+
+  function playHeavySupportShot() {
+    if (!canTrigger("hsup", 42)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor();
+    const osc = c.createOscillator();
+    const og = c.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(220 * p, now);
+    osc.frequency.exponentialRampToValueAtTime(58 * p, now + 0.11);
+    og.gain.setValueAtTime(0.32, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(og);
+    og.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 0.13);
+
+    const n = c.createBufferSource();
+    n.buffer = noisePink;
+    const f = c.createBiquadFilter();
+    f.type = "lowpass";
+    f.frequency.setValueAtTime(1100 * p, now);
+    const ng = c.createGain();
+    ng.gain.setValueAtTime(0.24, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    n.connect(f);
+    f.connect(ng);
+    ng.connect(masterGain);
+    n.start(now);
+    n.stop(now + 0.1);
+  }
+
+  function playFoamLauncher() {
+    if (!canTrigger("foam", 110)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor();
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(280 * p, now);
+    osc.frequency.exponentialRampToValueAtTime(540 * p, now + 0.07);
+    osc.frequency.exponentialRampToValueAtTime(170 * p, now + 0.16);
+    g.gain.setValueAtTime(0.26, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+    osc.connect(g);
+    g.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
+
+  function playSquadWhistle() {
+    if (!canTrigger("whistle", 380)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor();
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(1320 * p, now);
+    osc.frequency.setValueAtTime(1680 * p, now + 0.07);
+    g.gain.setValueAtTime(0.01, now);
+    g.gain.linearRampToValueAtTime(0.15, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(g);
+    g.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 0.19);
+  }
+
+  function playMedicHeal() {
+    if (!canTrigger("heal", 220)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const notes = [523.25, 659.25, 783.99];
+    notes.forEach((freq, idx) => {
+      const osc = c.createOscillator();
+      const g = c.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now + idx * 0.055);
+      g.gain.setValueAtTime(0.01, now + idx * 0.055);
+      g.gain.linearRampToValueAtTime(0.14, now + idx * 0.055 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.055 + 0.2);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(now + idx * 0.055);
+      osc.stop(now + idx * 0.055 + 0.22);
+    });
+  }
+
+  function playSuppressedShot() {
+    if (!canTrigger("supp", 44)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor();
+    const n = c.createBufferSource();
+    n.buffer = noisePink;
+    const f = c.createBiquadFilter();
+    f.type = "bandpass";
+    f.frequency.setValueAtTime(2400 * p, now);
+    f.Q.value = 2.6;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.16, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    n.connect(f);
+    f.connect(g);
+    g.connect(masterGain);
+    n.start(now);
+    n.stop(now + 0.055);
+
+    const osc = c.createOscillator();
+    const og = c.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(420 * p, now);
+    osc.frequency.exponentialRampToValueAtTime(140 * p, now + 0.04);
+    og.gain.setValueAtTime(0.12, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+    osc.connect(og);
+    og.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 0.05);
+  }
+
+  function playMagOut() {
+    if (!canTrigger("magout", 120)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor();
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(520 * p, now);
+    osc.frequency.exponentialRampToValueAtTime(240 * p, now + 0.075);
+    g.gain.setValueAtTime(0.16, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    osc.connect(g);
+    g.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 0.085);
+  }
+
+  function playMagIn() {
+    if (!canTrigger("magin", 120)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor();
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = "square";
+    osc.frequency.setValueAtTime(320 * p, now);
+    osc.frequency.setValueAtTime(680 * p, now + 0.025);
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    osc.connect(g);
+    g.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 0.07);
+  }
+
+  function playBoltRack() {
+    if (!canTrigger("boltrack", 140)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor();
+    // Classic crisp metallic "ch-clack!" bolt catch release / charging handle slam
+    [0, 0.055].forEach((offset, i) => {
+      const osc = c.createOscillator();
+      const g = c.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime((i === 0 ? 780 : 1120) * p, now + offset);
+      osc.frequency.exponentialRampToValueAtTime((i === 0 ? 340 : 480) * p, now + offset + 0.04);
+      g.gain.setValueAtTime(0.14, now + offset);
+      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.048);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.052);
+    });
+  }
+
   function setMuted(flag) {
     muted = Boolean(flag);
     if (masterGain && ctx) {
-      masterGain.gain.setValueAtTime(muted ? 0 : 0.28, ctx.currentTime);
+      masterGain.gain.setValueAtTime(effectiveGain(), ctx.currentTime);
     }
   }
+  function setVolume(val) {
+    volume = Math.max(0, Math.min(1, Number(val)));
+    if (volume > 0 && muted) muted = false;
+    if (masterGain && ctx) {
+      masterGain.gain.setValueAtTime(effectiveGain(), ctx.currentTime);
+    }
+  }
+  function getVolume() { return volume; }
   function isMuted() { return muted; }
   function setTimeScale(scale) { timeScale = Math.max(0.1, Number(scale) || 1); }
 
   return {
     playHit,
+    playBite,
+    playWingFlap,
+    playKO,
     playSlash,
     playRhinoLaunch,
     playBombardierPop,
@@ -578,9 +878,20 @@ export function createAudioController() {
     playWaterWade,
     playDrowningGurgle,
     playSteamSizzle,
+    playRifleBurst,
+    playHeavySupportShot,
+    playSuppressedShot,
+    playFoamLauncher,
+    playSquadWhistle,
+    playMedicHeal,
+    playMagOut,
+    playMagIn,
+    playBoltRack,
     playUiPlace,
     playVictory,
     setMuted,
+    setVolume,
+    getVolume,
     isMuted,
     setTimeScale
   };

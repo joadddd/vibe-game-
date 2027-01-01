@@ -270,10 +270,10 @@ export function createPredatorsVfx({ effectsGroup, effects, helpers }) {
       outer.rotation.y = yawAngle;
       outer.rotation.x = -Math.PI * 0.42 + tilt * 0.45;
       outer.rotation.z = tilt + Math.PI * 0.5;
-      outer.scale.setScalar(0.75);
+      outer.scale.setScalar(0.92);
       outer.renderOrder = 5;
       effectsGroup.add(outer);
-      effects.push({ mesh: outer, elapsed: 0, duration: 0.24, targetScale: 1.48, kind: "slash" });
+      effects.push({ mesh: outer, elapsed: 0, duration: 0.26, targetScale: 1.88, kind: "slash" });
 
       // Inner crisp white core blade streak
       const inner = new THREE.Mesh(
@@ -282,10 +282,10 @@ export function createPredatorsVfx({ effectsGroup, effects, helpers }) {
       );
       inner.position.copy(outer.position);
       inner.rotation.copy(outer.rotation);
-      inner.scale.setScalar(0.55 + idx * 0.04);
+      inner.scale.setScalar(0.68 + idx * 0.04);
       inner.renderOrder = 6;
       effectsGroup.add(inner);
-      effects.push({ mesh: inner, elapsed: 0, duration: 0.18, targetScale: 1.18, kind: "slash" });
+      effects.push({ mesh: inner, elapsed: 0, duration: 0.2, targetScale: 1.48, kind: "slash" });
     });
   }
 

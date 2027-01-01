@@ -167,9 +167,9 @@ function getContactShadowTexture() {
     canvas.height = 64;
     const ctx = canvas.getContext("2d");
     const grad = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
-    grad.addColorStop(0.0, "rgba(18, 36, 16, 0.42)");
-    grad.addColorStop(0.55, "rgba(18, 36, 16, 0.18)");
-    grad.addColorStop(1.0, "rgba(18, 36, 16, 0.0)");
+    grad.addColorStop(0.0, "rgba(12, 26, 12, 0.58)");
+    grad.addColorStop(0.55, "rgba(12, 26, 12, 0.28)");
+    grad.addColorStop(1.0, "rgba(12, 26, 12, 0.0)");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 64, 64);
     const tex = new THREE.CanvasTexture(canvas);
@@ -270,6 +270,89 @@ export function slowRing(group, radius) {
   item.renderOrder = 2;
   group.add(item);
   return item;
+}
+
+export function teamRing(group, radius, team, tint) {
+  const matKey = "team-ring-mat-" + team;
+  if (!materials.has(matKey)) {
+    materials.set(
+      matKey,
+      new THREE.MeshBasicMaterial({
+        color: brightenHex(tint, 0.12),
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2
+      })
+    );
+  }
+  const ring = new THREE.Mesh(
+    geometry("team-ring-geo", () => new THREE.RingGeometry(0.84, 1.0, 26)),
+    materials.get(matKey)
+  );
+  ring.name = "team-ring";
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.024;
+  ring.scale.setScalar(radius);
+  ring.renderOrder = 2;
+  group.add(ring);
+  return ring;
+}
+
+export function highlightRing(group, radius) {
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3
+  });
+  mat.userData.unitOwnedHighlight = true;
+  const ring = new THREE.Mesh(
+    geometry("highlight-ring-geo", () => new THREE.RingGeometry(1.03, 1.24, 28)),
+    mat
+  );
+  ring.name = "highlight-ring";
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.032;
+  ring.scale.setScalar(radius);
+  ring.visible = false;
+  ring.renderOrder = 3;
+  group.add(ring);
+  return ring;
+}
+
+export function teamCrest(parent, yHeight, size, team, tint) {
+  const g = new THREE.Group();
+  g.name = "team-crest";
+  const rimMatKey = "crest-rim-white";
+  if (!materials.has(rimMatKey)) {
+    materials.set(rimMatKey, new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  }
+  const coreMatKey = "crest-core-" + team;
+  if (!materials.has(coreMatKey)) {
+    materials.set(
+      coreMatKey,
+      new THREE.MeshStandardMaterial({
+        color: brightenHex(tint, 0.14),
+        emissive: tint,
+        emissiveIntensity: 0.28,
+        flatShading: true,
+        roughness: 0.35
+      })
+    );
+  }
+  const rim = new THREE.Mesh(geometry("crest-octa", () => new THREE.OctahedronGeometry(1, 0)), materials.get(rimMatKey));
+  rim.scale.set(size * 1.25, size * 0.42, size * 1.25);
+  const core = new THREE.Mesh(geometry("crest-octa", () => new THREE.OctahedronGeometry(1, 0)), materials.get(coreMatKey));
+  core.position.y = size * 0.16;
+  core.scale.set(size, size * 0.52, size);
+  g.add(rim, core);
+  g.position.set(0, yHeight, 0);
+  parent.add(g);
+  return g;
 }
 
 export function disposeSharedAssets() {

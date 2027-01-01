@@ -16,6 +16,10 @@ export function computeLocalCorners(id, model) {
   let box;
   if (id === "centipede") {
     box = new THREE.Box3(new THREE.Vector3(-0.42, 0, -0.95), new THREE.Vector3(0.42, 0.42, 0.95));
+  } else if (model && model.isHumanModel) {
+    // Clean anatomical human bounding box (boots at y=0, shoulders/backpack within +-0.34m)
+    // so long sniper barrels, tall recon antennas, or hidden laser beams NEVER lift soldiers off the terrain!
+    box = new THREE.Box3(new THREE.Vector3(-0.34, 0, -0.26), new THREE.Vector3(0.34, 1.56, 0.26));
   } else {
     box = new THREE.Box3();
     const skip = new Set();
@@ -27,6 +31,9 @@ export function computeLocalCorners(id, model) {
     if (model.teamCrest) model.teamCrest.traverse((n) => skip.add(n));
     if (model.coverArc) model.coverArc.traverse((n) => skip.add(n));
     if (model.alertChevron) model.alertChevron.traverse((n) => skip.add(n));
+    if (model.aimLaserMesh) model.aimLaserMesh.traverse((n) => skip.add(n));
+    if (model.handMagMesh) model.handMagMesh.traverse((n) => skip.add(n));
+    if (model.medBeaconMesh) model.medBeaconMesh.traverse((n) => skip.add(n));
     const g = model.group;
     const savedPos = g.position.clone();
     const savedRot = g.rotation.clone();

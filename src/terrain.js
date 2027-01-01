@@ -622,7 +622,8 @@ export function isInTallGrass(x, z) {
 }
 
 // Find the best non-overlapping tactical cover slot behind a nearby rock, log, or stump!
-export function findBestCoverSlot(unit, threatX, threatZ, occupiedSlots = [], maxSearchDist = 14.5) {
+// Optionally enforces minThreatDist (Stage 3B: >= 60% weapon range from melee threats) & avoids corners/deep water!
+export function findBestCoverSlot(unit, threatX, threatZ, occupiedSlots = [], maxSearchDist = 14.5, minThreatDist = 3.8) {
   const ux = unit.group.position.x;
   const uz = unit.group.position.z;
   const ur = unit.definition.radius || 0.5;
@@ -635,15 +636,16 @@ export function findBestCoverSlot(unit, threatX, threatZ, occupiedSlots = [], ma
     const distToUnit = Math.hypot(c.x - ux, c.z - uz);
     if (distToUnit > maxSearchDist) continue;
     const distThreatToObs = Math.hypot(c.x - threatX, c.z - threatZ);
-    if (distThreatToObs < c.radius + 2.4 || distThreatToObs > 26) continue;
+    if (distThreatToObs < c.radius + 2.2 || distThreatToObs > 28) continue;
 
     const awayX = (c.x - threatX) / distThreatToObs;
     const awayZ = (c.z - threatZ) / distThreatToObs;
     const perpX = -awayZ;
     const perpZ = awayX;
-    const standDist = c.radius + ur + 0.52;
+    const standDist = c.radius + ur + 0.56;
 
-    const angles = [0, 0.44, -0.44];
+    // Prefer flank/corner peeking positions (0.68 / -0.68 rad) so soldier gets cover AND clean LOS past edge!
+    const angles = [0.68, -0.68, 0.42, -0.42, 0];
     for (let k = 0; k < angles.length; k++) {
       const a = angles[k];
       const ca = Math.cos(a);
@@ -652,9 +654,10 @@ export function findBestCoverSlot(unit, threatX, threatZ, occupiedSlots = [], ma
       const dirZ = awayZ * ca + perpZ * sa;
       const sx = c.x + dirX * standDist;
       const sz = c.z + dirZ * standDist;
-      if (Math.abs(sx) > 41.5 || Math.abs(sz) > 23.5) continue;
-      if (getWaterInfo(sx, sz).isDeep) continue;
-      if (isPlacementBlocked(sx, sz, ur * 0.65)) continue;
+      if (isUnsafeRetreatPoint(sx, sz, ur * 0.65)) continue;
+
+      const rangeDist = Math.hypot(sx - threatX, sz - threatZ);
+      if (rangeDist < minThreatDist) continue;
 
       let taken = false;
       for (let o = 0; o < occupiedSlots.length; o++) {
@@ -667,12 +670,12 @@ export function findBestCoverSlot(unit, threatX, threatZ, occupiedSlots = [], ma
       if (taken) continue;
 
       const travel = Math.hypot(sx - ux, sz - uz);
-      const rangeDist = Math.hypot(sx - threatX, sz - threatZ);
-      const idealRange = Math.max(5.5, (unit.definition.range || 11) * 0.72);
+      const idealRange = Math.max(minThreatDist + 1.2, (unit.definition.range || 11) * 0.78);
       const rangePenalty = Math.abs(rangeDist - idealRange) * 0.55;
-      const waterPenalty = getWaterInfo(sx, sz).inWater ? 4.5 : 0;
+      const waterPenalty = getWaterInfo(sx, sz).inWater ? 5.0 : 0;
       const tallBonus = isInTallGrass(sx, sz) ? -1.4 : 0;
-      const score = travel + rangePenalty + waterPenalty + tallBonus + Math.abs(a) * 1.1;
+      const losClear = hasLineOfSight(sx, sz, threatX, threatZ).clear ? -2.2 : 2.6;
+      const score = travel + rangePenalty + waterPenalty + tallBonus + losClear;
       if (score < bestScore) {
         bestScore = score;
         best = {
@@ -687,6 +690,241 @@ export function findBestCoverSlot(unit, threatX, threatZ, occupiedSlots = [], ma
       }
     }
   }
+  return best;
+}
+
+// Pure 2D segment-vs-obstacle raycast for Stage 1A (rocks, logs & stumps block bullets & vision!).
+export function hasLineOfSight(x1, z1, x2, z2, ignoreParentId = null) {
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  const lenSq = dx * dx + dz * dz;
+  if (lenSq < 1e-5) return { clear: true, blocker: null, hitX: x2, hitZ: z2, hitT: 1 };
+
+  let bestT = 2;
+  let blocker = null;
+
+  for (let i = 0; i < OBSTACLE_CIRCLES.length; i++) {
+    const c = OBSTACLE_CIRCLES[i];
+    if (c.height < 0.65) continue;
+    if (ignoreParentId && (c.parentId === ignoreParentId || c.id === ignoreParentId)) continue;
+    const r = Math.max(0.42, c.radius * 0.86);
+    const fx = x1 - c.x;
+    const fz = z1 - c.z;
+    // If endpoint is inside or touching the obstacle's outer skirt, skip false self-block only at very tip
+    const b = 2 * (fx * dx + fz * dz);
+    const cc = fx * fx + fz * fz - r * r;
+    let disc = b * b - 4 * lenSq * cc;
+    if (disc < 0) continue;
+    disc = Math.sqrt(disc);
+    const t1 = (-b - disc) / (2 * lenSq);
+    const t2 = (-b + disc) / (2 * lenSq);
+    const tHit = t1 > 0.03 && t1 < 0.96 ? t1 : (t2 > 0.03 && t2 < 0.96 ? t2 : -1);
+    if (tHit > 0 && tHit < bestT) {
+      bestT = tHit;
+      blocker = c;
+    }
+  }
+
+  if (blocker) {
+    return {
+      clear: false,
+      blocker,
+      hitX: x1 + dx * bestT,
+      hitZ: z1 + dz * bestT,
+      hitT: bestT
+    };
+  }
+  return { clear: true, blocker: null, hitX: x2, hitZ: z2, hitT: 1 };
+}
+
+// Stage 2F safety guard: never back into deep water, solid obstacles, arena edges, or dead-end corners!
+export function isUnsafeRetreatPoint(x, z, radius = 0.45) {
+  if (Math.abs(x) > 38.5 || Math.abs(z) > 21.8) return true;
+  // Dead-end corner exclusion zones
+  if (Math.abs(x) > 32.5 && Math.abs(z) > 16.5) return true;
+  if (getWaterInfo(x, z).isDeep) return true;
+  if (isPlacementBlocked(x, z, radius)) return true;
+  return false;
+}
+
+// Compute a smooth, corner-safe & deep-water-safe retreat direction away from threat (Stage 2F & 3B)!
+export function computeSafeRetreatDir(ux, uz, awayX, awayZ, radius = 0.5) {
+  let bx = awayX;
+  let bz = awayZ;
+  const bl = Math.hypot(bx, bz) || 1;
+  bx /= bl;
+  bz /= bl;
+
+  // Test fan of retreat headings strictly in the away hemisphere (cos(a) > 0.12 so soldier NEVER steps toward melee!)
+  const testAngles = [0, 0.42, -0.42, 0.84, -0.84, 1.2, -1.2, 1.44, -1.44];
+  let bestScore = -Infinity;
+  let bestX = bx;
+  let bestZ = bz;
+
+  for (let i = 0; i < testAngles.length; i++) {
+    const a = testAngles[i];
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const dx = bx * ca - bz * sa;
+    const dz = bx * sa + bz * ca;
+    const px = ux + dx * 3.2;
+    const pz = uz + dz * 3.2;
+    const pxFar = ux + dx * 6.0;
+    const pzFar = uz + dz * 6.0;
+
+    let score = Math.cos(a) * 4.5; // Prefer directly away from threat
+    if (Math.abs(px) > 39.5 || Math.abs(pz) > 22.2) score -= 24;
+    if (Math.abs(pxFar) > 40.5 || Math.abs(pzFar) > 22.8) score -= 10;
+    // Penalize heading toward dead-end corners; reward curving along open arena center!
+    if (Math.abs(px) > 31.5 && Math.abs(pz) > 15.8) score -= 14;
+    if (Math.abs(pxFar) > 32.5 && Math.abs(pzFar) > 16.5) score -= 9;
+    if (getWaterInfo(px, pz).isDeep) score -= 22;
+    else if (getWaterInfo(px, pz).inWater) score -= 4.5;
+    if (getWaterInfo(pxFar, pzFar).isDeep) score -= 9;
+    if (isPlacementBlocked(px, pz, radius)) score -= 18;
+    // Slight inward centering bias when near edges so kiting naturally orbits the arena!
+    const distFromCenterNow = Math.hypot(ux / 40, uz / 23);
+    const distFromCenterNext = Math.hypot(px / 40, pz / 23);
+    if (distFromCenterNow > 0.72) {
+      score += (distFromCenterNow - distFromCenterNext) * 8.0;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestX = dx;
+      bestZ = dz;
+    }
+  }
+  return { x: bestX, z: bestZ };
+}
+
+// Stage 1A & 2D helper: find nearest safe lateral firing angle with unobstructed LOS (and >= minDist from threat)!
+export function findFiringPosition(unit, targetX, targetZ, minDist = 6.0, maxDist = 13.5, allies = []) {
+  const ux = unit.group.position.x;
+  const uz = unit.group.position.z;
+  const ur = unit.definition.radius || 0.5;
+  const dx = targetX - ux;
+  const dz = targetZ - uz;
+  const dist = Math.hypot(dx, dz) || 1;
+  const nx = dx / dist;
+  const nz = dz / dist;
+  const px = -nz;
+  const pz = nx;
+
+  let best = null;
+  let bestScore = Infinity;
+
+  const offsets = [
+    [2.6, 0], [-2.6, 0], [4.2, -0.6], [-4.2, -0.6],
+    [3.0, -2.2], [-3.0, -2.2], [5.4, -1.2], [-5.4, -1.2],
+    [2.4, 1.4], [-2.4, 1.4]
+  ];
+
+  for (let i = 0; i < offsets.length; i++) {
+    const [lat, fwd] = offsets[i];
+    const cx = ux + px * lat + nx * fwd;
+    const cz = uz + pz * lat + nz * fwd;
+    if (isUnsafeRetreatPoint(cx, cz, ur * 0.7)) continue;
+    const tDist = Math.hypot(targetX - cx, targetZ - cz);
+    if (tDist < minDist || tDist > maxDist) continue;
+    if (!hasLineOfSight(cx, cz, targetX, targetZ).clear) continue;
+
+    // Check friendly-fire corridor clearance from candidate position too!
+    let allyBlocked = false;
+    const sdx = targetX - cx;
+    const sdz = targetZ - cz;
+    const sLenSq = sdx * sdx + sdz * sdz || 1;
+    for (let a = 0; a < allies.length; a++) {
+      const al = allies[a];
+      if (!al.alive || al === unit) continue;
+      const ax = al.group.position.x - cx;
+      const az = al.group.position.z - cz;
+      const t = (ax * sdx + az * sdz) / sLenSq;
+      if (t > 0.08 && t < 0.94) {
+        const perp = Math.hypot(ax - sdx * t, az - sdz * t);
+        if (perp < 0.85) { allyBlocked = true; break; }
+      }
+    }
+    if (allyBlocked) continue;
+
+    const travel = Math.hypot(cx - ux, cz - uz);
+    const waterPen = getWaterInfo(cx, cz).inWater ? 4.0 : 0;
+    const score = travel + waterPen;
+    if (score < bestScore) {
+      bestScore = score;
+      best = { x: cx, z: cz };
+    }
+  }
+  return best;
+}
+
+// Stage 2F & 3C helper: find a safe stand-off position putting a DEEP LAKE or LOG/ROCK barrier between unit and melee threat!
+export function findTerrainBarrierPoint(unit, threatX, threatZ, minDist = 7.5, maxDist = 14.0) {
+  const ux = unit.group.position.x;
+  const uz = unit.group.position.z;
+  const ur = unit.definition.radius || 0.5;
+  let best = null;
+  let bestScore = Infinity;
+
+  // 1. Deep Lakes are GOLD barriers: bullets fly right over them while melee bugs drown or detour!
+  for (let i = 0; i < TERRAIN_PUDDLES.length; i++) {
+    const p = TERRAIN_PUDDLES[i];
+    const pd = Math.hypot(p.x - threatX, p.z - threatZ);
+    if (pd < 2.0 || pd > 24) continue;
+    const ax = (p.x - threatX) / pd;
+    const az = (p.z - threatZ) / pd;
+    const standR = Math.max(p.rx, p.rz) + 1.35;
+    for (const ang of [0, 0.35, -0.35]) {
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const dirX = ax * ca - az * sa;
+      const dirZ = ax * sa + az * ca;
+      const cx = p.x + dirX * standR;
+      const cz = p.z + dirZ * standR;
+      if (isUnsafeRetreatPoint(cx, cz, ur * 0.7)) continue;
+      const tDist = Math.hypot(cx - threatX, cz - threatZ);
+      if (tDist < minDist || tDist > maxDist + 3.5) continue;
+      if (!hasLineOfSight(cx, cz, threatX, threatZ).clear) continue;
+      const travel = Math.hypot(cx - ux, cz - uz);
+      if (travel > 16) continue;
+      const score = travel - 5.5 + Math.abs(tDist - (minDist + 2.5)) * 0.4;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { x: cx, z: cz, barrierKind: "lake" };
+      }
+    }
+  }
+
+  // 2. Fallen logs / narrow stone chokepoints (peek cleanly beside rock/log while forcing melee bugs to detour!)
+  for (let i = 0; i < OBSTACLE_CIRCLES.length; i++) {
+    const c = OBSTACLE_CIRCLES[i];
+    if (c.height < 0.75) continue;
+    const od = Math.hypot(c.x - threatX, c.z - threatZ);
+    if (od < c.radius + 2.0 || od > 22) continue;
+    const ax = (c.x - threatX) / od;
+    const az = (c.z - threatZ) / od;
+    const standR = c.radius + 2.4;
+    for (const ang of [0.52, -0.52]) {
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const dirX = ax * ca - az * sa;
+      const dirZ = ax * sa + az * ca;
+      const cx = c.x + dirX * standR;
+      const cz = c.z + dirZ * standR;
+      if (isUnsafeRetreatPoint(cx, cz, ur * 0.7)) continue;
+      const tDist = Math.hypot(cx - threatX, cz - threatZ);
+      if (tDist < minDist || tDist > maxDist) continue;
+      if (!hasLineOfSight(cx, cz, threatX, threatZ).clear) continue;
+      const travel = Math.hypot(cx - ux, cz - uz);
+      if (travel > 14) continue;
+      const score = travel - 2.0 + Math.abs(tDist - (minDist + 1.8)) * 0.45;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { x: cx, z: cz, barrierKind: c.kind };
+      }
+    }
+  }
+
   return best;
 }
 

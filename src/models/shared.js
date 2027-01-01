@@ -278,9 +278,9 @@ export function teamRing(group, radius, team, tint) {
     materials.set(
       matKey,
       new THREE.MeshBasicMaterial({
-        color: brightenHex(tint, 0.12),
+        color: brightenHex(tint, 0.16),
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.84,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -2
@@ -288,7 +288,7 @@ export function teamRing(group, radius, team, tint) {
     );
   }
   const ring = new THREE.Mesh(
-    geometry("team-ring-geo", () => new THREE.RingGeometry(0.84, 1.0, 26)),
+    geometry("team-ring-geo", () => new THREE.RingGeometry(0.76, 1.0, 26)),
     materials.get(matKey)
   );
   ring.name = "team-ring";

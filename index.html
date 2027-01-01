@@ -45,6 +45,14 @@
           </div>
         </header>
 
+        <div id="squad-debug-hud" class="squad-debug-hud" hidden aria-live="polite">
+          <div id="debug-blue-row" class="debug-row blue"></div>
+          <div id="debug-red-row" class="debug-row red"></div>
+          <div class="debug-controls">
+            <button type="button" id="toggle-auto-tactics" class="util-btn active">Chiến thuật tự động: Bật</button>
+          </div>
+        </div>
+
         <aside id="unit-inspect-card" class="inspect-card" hidden aria-live="polite">
           <div class="inspect-head">
             <span id="inspect-team" class="inspect-team blue">Phe Xanh</span>
@@ -178,8 +186,9 @@
         <span class="separator"></span>
         <label class="hp-toggle" for="show-hp"><input id="show-hp" type="checkbox"><span>Hiện HP</span></label>
         <label class="hp-toggle" for="show-callouts"><input id="show-callouts" type="checkbox" checked><span>Chữ kỹ năng</span></label>
+        <label class="hp-toggle" for="debug-ai"><input id="debug-ai" type="checkbox"><span>Debug AI (D)</span></label>
       </div>
-      <div class="panel-hint">Click/di chuột lên quân để xem chỉ số &amp; theo dõi · P tạm dừng · C đổi cam · R về toàn cảnh · H ẩn UI · M tắt tiếng</div>
+      <div class="panel-hint">Click/di chuột lên quân để xem chỉ số &amp; theo dõi · P tạm dừng · D bật Debug AI · C đổi cam · R về toàn cảnh · H ẩn UI · M tắt tiếng</div>
     </nav>
   </main>
   <script type="module" src="./src/main.js"></script>

@@ -57,6 +57,11 @@ const NOOP_AUDIO = Object.freeze({
   playHeavySupportShot() {},
   playSuppressedShot() {},
   playFoamLauncher() {},
+  playBipodDeploy() {},
+  playMedicPrep() {},
+  playSoldierStagger() {},
+  playGrenadeThrow() {},
+  playGrenadeBlast() {},
   playSquadWhistle() {},
   playMedicHeal() {},
   playMagOut() {},
@@ -73,7 +78,8 @@ export function createCombat({
   onEnd = () => {},
   audio = null,
   onShake = () => {},
-  onWaterRipple = () => {}
+  onWaterRipple = () => {},
+  tacticalFlags = null
 }) {
   if (!scene || !projectilesGroup || !effectsGroup) {
     throw new Error("Combat requires scene, projectilesGroup and effectsGroup.");
@@ -89,6 +95,7 @@ export function createCombat({
   let endReason = "";
   let running = false;
   let showAllHp = false;
+  let debugAI = false;
   let hitstopTimer = 0;
   let lastMatchDamageTime = 0;
   const stats = {
@@ -123,6 +130,7 @@ export function createCombat({
       prevYaw: model.group.rotation.y, inCombatRange: false, beeDiving: false,
       hp: definition.hp, maxHp: definition.hp, cooldown: 0, vy: 0,
       alive: true, dying: false, deathElapsed: 0, flashElapsed: 0, hitFlashCooldown: 0, hitRecoil: 0, hitTilt: 0,
+      hitStaggerTimer: 0, hitTier: 0, hitStyle: "heavy_stumble", hitDirLocalX: 0, hitDirLocalZ: 1,
       targetGlowTimer: 0, alertTimer: 0, lastTarget: null, isSelected: false, isHovered: false,
       noProgressTimer: 0, lastTargetDist: Infinity, ignoreTarget: null, ignoreTargetTimer: 0, unstickCount: 0,
       gustAnimTimer: 0, lowFlutterTimer: 0, gustFatigueCount: 0, markedTimer: 0, slowTimer: 0, speedMultiplier: 1,
@@ -178,6 +186,8 @@ export function createCombat({
     effectsItems.length = 0;
     for (const child of [...projectilesGroup.children]) disposeGroup(child);
     for (const child of [...effectsGroup.children]) disposeGroup(child);
+    coverHighlightPool.length = 0;
+    clearDebugOverlays();
   }
 
   function restoreFlash(unit) {
@@ -389,7 +399,7 @@ export function createCombat({
     unit.dying = true;
     unit.deathElapsed = 0;
     unit.drownedDeath = Boolean(unit.isDrowning);
-    if (unit.definition.isHuman) squadCtrl.notifyAllyFallen(unit, elapsed);
+    if (unit.definition.isHuman) squadCtrl.notifyAllyFallen(unit, elapsed, true);
     const killerTeam = unit.team === "blue" ? "red" : "blue";
     stats.kills[killerTeam] += 1;
     if (unit.drownedDeath) {
@@ -409,6 +419,9 @@ export function createCombat({
     if (unit.model.coverArc) unit.model.coverArc.visible = false;
     if (unit.model.alertChevron) unit.model.alertChevron.visible = false;
     if (unit.model.handMagMesh) unit.model.handMagMesh.visible = false;
+    if (unit.model.medBeaconMesh) unit.model.medBeaconMesh.visible = false;
+    if (unit.model.handGrenadeMesh) unit.model.handGrenadeMesh.visible = false;
+    if (unit.model.aimLaserMesh) unit.model.aimLaserMesh.visible = false;
   }
 
   function applyPoison(target, dps, duration, color) {
@@ -517,6 +530,48 @@ export function createCombat({
       flash(target);
       target.targetGlowTimer = Math.max(target.targetGlowTimer || 0, 0.42);
       target.hitTilt = (Math.random() < 0.5 ? 1 : -1) * (amount >= 28 ? 0.6 : 0.32);
+
+      // Graduated 3-Tier Human Hit Reactions (Tier 1 Light Flinch, Tier 2 Heavy Stagger w/ insect personality, Tier 3 Special Knockdown!)
+      if (target.definition.isHuman && target.hp > 0) {
+        const yaw = target.group.rotation.y;
+        const c = Math.cos(yaw);
+        const s = Math.sin(yaw);
+        // Convert incoming knock direction (nx, nz) into soldier's local frame (+Z forward, +X left)
+        const locX = nx * c - nz * s;
+        const locZ = nx * s + nz * c;
+        target.hitDirLocalX = THREE.MathUtils.clamp(locX, -1, 1);
+        target.hitDirLocalZ = THREE.MathUtils.clamp(locZ, -1, 1);
+        const isSpecialLaunch = attacker && (attacker.id === "rhino" || (attacker.definition.launchSpeed || 0) >= 8);
+        if (!isSpecialLaunch) {
+          const isHeavyBlow =
+            finalDmg >= 15 ||
+            (attacker && (attacker.id === "mantis" || attacker.id === "grasshopper" || attacker.id === "spider" || attacker.id === "bombardier" || attacker.id === "bee"));
+          if (isHeavyBlow) {
+            target.hitTier = 2;
+            target.hitStaggerTimer = Math.max(target.hitStaggerTimer || 0, 0.46);
+            target.hitStyle =
+              attacker?.id === "grasshopper" ? "kick_skid" :
+              attacker?.id === "mantis" ? "slash_lurch" : "heavy_stumble";
+            target.cooldown = Math.max(target.cooldown, 0.5);
+            if (target.sq) {
+              target.sq.burstRemaining = 0;
+              target.sq.bipodDeployed = false;
+              target.sq.bipodSetup = 0;
+              target.sq.markPrepTimer = 0;
+              target.sq.healPrepTimer = 0;
+            }
+            effects.soldierHitVfx(target.group.position, 2, nx, nz);
+            if (!options.silent) sfx.playSoldierStagger();
+          } else {
+            if ((target.hitStaggerTimer || 0) <= 0.05) {
+              target.hitTier = 1;
+              target.hitStaggerTimer = Math.max(target.hitStaggerTimer || 0, 0.22);
+            }
+            target.cooldown = Math.max(target.cooldown, 0.16);
+            effects.soldierHitVfx(target.group.position, 1, nx, nz);
+          }
+        }
+      }
       if (attacker) {
         const heavy = attacker.id === "rhino" || attacker.id === "stag_beetle" || amount >= 40;
         const wTarget = getWaterInfo(target.group.position.x, target.group.position.z);
@@ -979,6 +1034,7 @@ export function createCombat({
     }
     if (result) {
       running = false;
+      for (const h of coverHighlightPool) if (h) h.visible = false;
       sfx.playVictory(result);
       effects.victoryConfetti(result);
       onEnd(result);
@@ -992,9 +1048,230 @@ export function createCombat({
     damageFn: damage,
     applySlowFn: applySlow,
     onWaterRipple,
-    onShake
+    onShake,
+    tacticalFlags
   });
   squadCtrl.resetAll();
+
+  // Stage 2 & 3 Tactical Debug Overlay (toggleable overhead label + target sightline per soldier!)
+  const debugOverlays = new Map(); // unit -> { sprite, tex, canvas, ctx, lastText, line, lineGeo, lineMat }
+  const DEBUG_STATE_VI = Object.freeze({
+    patrol: "Tuần tra",
+    investigate: "Tìm vị trí cũ",
+    alert: "Phát hiện",
+    evade: "Né đòn",
+    reload: "Nạp đạn",
+    heal_prep: "Chuẩn bị hồi",
+    support_heal: "Đi cứu thương",
+    mark_prep: "Ngắm laser",
+    bipod_plant: "Đặt chân chống",
+    cover_look: "Nhìn vật chắn",
+    cover_scan: "Tìm chỗ nấp mới",
+    cover_move: "Di chuyển góc bắn",
+    cover_fire: "Nấp bắn",
+    overwatch_hold: "Yểm trợ",
+    regroup: "Củng cố",
+    counter: "Giao tranh",
+    retreat_bound: "Lùi luân phiên",
+    wounded_retreat: "Lùi về Hỗ Trợ",
+    grenade_throw: "Ném lựu đạn",
+    hit_stagger: "Loạng choạng",
+    check_ally: "Nhìn đồng đội",
+    celebrate: "Chiến thắng",
+    retreat_panic: "Lùi cầm cự"
+  });
+
+  function disposeDebugEntry(entry) {
+    if (!entry) return;
+    if (entry.sprite?.parent) entry.sprite.parent.remove(entry.sprite);
+    if (entry.sprite?.material) entry.sprite.material.dispose();
+    if (entry.tex) entry.tex.dispose();
+    if (entry.line?.parent) entry.line.parent.remove(entry.line);
+    if (entry.lineGeo) entry.lineGeo.dispose();
+    if (entry.lineMat) entry.lineMat.dispose();
+  }
+
+  function clearDebugOverlays() {
+    for (const entry of debugOverlays.values()) disposeDebugEntry(entry);
+    debugOverlays.clear();
+  }
+
+  function updateDebugOverlays() {
+    if (!debugAI) {
+      if (debugOverlays.size > 0) clearDebugOverlays();
+      return;
+    }
+    for (const [u, entry] of debugOverlays.entries()) {
+      if (!u.alive) {
+        disposeDebugEntry(entry);
+        debugOverlays.delete(u);
+      }
+    }
+    for (const u of units) {
+      if (!u.alive || !u.definition.isHuman || !u.sq) continue;
+      let entry = debugOverlays.get(u);
+      if (!entry) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 320;
+        canvas.height = 84;
+        const ctx = canvas.getContext("2d");
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false });
+        const sprite = new THREE.Sprite(mat);
+        sprite.scale.set(3.2, 0.84, 1);
+        sprite.renderOrder = 14;
+        effectsGroup.add(sprite);
+
+        const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+        const lineMat = new THREE.LineBasicMaterial({
+          color: u.team === "blue" ? 0x38bdf8 : 0xfb7185,
+          transparent: true,
+          opacity: 0.72,
+          depthWrite: false
+        });
+        const line = new THREE.Line(lineGeo, lineMat);
+        line.renderOrder = 8;
+        effectsGroup.add(line);
+
+        entry = { sprite, tex, canvas, ctx, lastText: "", line, lineGeo, lineMat };
+        debugOverlays.set(u, entry);
+      }
+      if (entry.sprite.parent !== effectsGroup) effectsGroup.add(entry.sprite);
+      if (entry.line.parent !== effectsGroup) effectsGroup.add(entry.line);
+
+      const sq = u.sq;
+      const role = u.definition.shortName;
+      const stLabel = DEBUG_STATE_VI[sq.state] || sq.state;
+      const tgt = sq.lockedTarget && sq.lockedTarget.alive ? sq.lockedTarget : null;
+      const tgtName = tgt ? `→ ${tgt.definition.shortName}` : sq.investigatePos ? "→ Tìm vị trí cũ" : "→ Quét";
+      const extra =
+        u.definition.soldierRole === "medic" ? ` · Hồi ${sq.healCharges}/${sq.maxHealCharges}` :
+        u.definition.soldierRole === "rifle" ? ` · Lựu ${sq.grenades}` :
+        "";
+      const moraleTag = sq.moralePenaltyTimer > 0 ? " [-10%]" : "";
+      const line1 = `${role} · ${stLabel}${moraleTag}`;
+      const line2 = `${tgtName} · Đạn ${sq.ammo}/${sq.maxAmmo}${extra}`;
+      const fullKey = line1 + "|" + line2;
+
+      if (entry.lastText !== fullKey) {
+        entry.lastText = fullKey;
+        const c = entry.ctx;
+        c.clearRect(0, 0, 320, 84);
+        c.fillStyle = u.team === "blue" ? "rgba(15, 36, 74, 0.86)" : "rgba(74, 18, 24, 0.86)";
+        c.strokeStyle = u.team === "blue" ? "#60a5fa" : "#f87171";
+        c.lineWidth = 3;
+        c.beginPath();
+        c.roundRect(4, 4, 312, 76, 12);
+        c.fill();
+        c.stroke();
+        c.font = "800 22px Inter, system-ui, sans-serif";
+        c.textAlign = "center";
+        c.fillStyle = "#f8fafc";
+        c.fillText(line1, 160, 34);
+        c.font = "700 18px Inter, system-ui, sans-serif";
+        c.fillStyle = "#fde047";
+        c.fillText(line2, 160, 62);
+        entry.tex.needsUpdate = true;
+      }
+
+      entry.sprite.position.set(u.group.position.x, u.group.position.y + 2.42, u.group.position.z);
+
+      const posAttr = entry.lineGeo.attributes.position;
+      if (tgt) {
+        entry.line.visible = true;
+        entry.lineMat.color.setHex(u.team === "blue" ? 0x38bdf8 : 0xfb7185);
+        posAttr.setXYZ(0, u.group.position.x, u.group.position.y + 1.15, u.group.position.z);
+        posAttr.setXYZ(1, tgt.group.position.x, tgt.group.position.y + 0.65, tgt.group.position.z);
+        posAttr.needsUpdate = true;
+      } else if (sq.investigatePos) {
+        entry.line.visible = true;
+        entry.lineMat.color.setHex(0xf59e0b);
+        posAttr.setXYZ(0, u.group.position.x, u.group.position.y + 1.15, u.group.position.z);
+        posAttr.setXYZ(1, sq.investigatePos.x, getTerrainHeight(sq.investigatePos.x, sq.investigatePos.z) + 0.4, sq.investigatePos.z);
+        posAttr.needsUpdate = true;
+      } else {
+        entry.line.visible = false;
+      }
+    }
+  }
+
+  // Close-range Cover Obstacle Highlight Pool (subtle emerald rim + shield pip on rocks/logs actively used as cover — ONLY shown when camera is close enough!)
+  const coverHighlightPool = [];
+  const _obsPos = new THREE.Vector3();
+  const coverRingGeo = new THREE.RingGeometry(0.92, 1.08, 28);
+  const coverShieldGeo = new THREE.OctahedronGeometry(0.18, 0);
+  function getCoverHighlight(idx) {
+    if (!coverHighlightPool[idx]) {
+      const g = new THREE.Group();
+      g.name = "cover-obs-highlight-" + idx;
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x34d399,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -4
+      });
+      ringMat.userData.combatOwnedMaterial = true;
+      const ring = new THREE.Mesh(coverRingGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.renderOrder = 4;
+      const pipMat = new THREE.MeshBasicMaterial({
+        color: 0x6ee7b7,
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false
+      });
+      pipMat.userData.combatOwnedMaterial = true;
+      const pip = new THREE.Mesh(coverShieldGeo, pipMat);
+      pip.scale.set(1.0, 1.35, 0.45);
+      pip.renderOrder = 6;
+      g.add(ring, pip);
+      g.userData = { ring, pip, ringMat, pipMat };
+      g.visible = false;
+      effectsGroup.add(g);
+      coverHighlightPool[idx] = g;
+    }
+    const item = coverHighlightPool[idx];
+    if (item.parent !== effectsGroup) effectsGroup.add(item);
+    return item;
+  }
+
+  function updateCoverObstacleHighlights(camera) {
+    const activeObs = new Map();
+    if (camera) {
+      for (const u of units) {
+        if (!u.alive || !u.definition.isHuman || !u.sq?.inCover || !u.sq.coverSlot) continue;
+        const sl = u.sq.coverSlot;
+        const key = `${sl.obsX.toFixed(1)},${sl.obsZ.toFixed(1)}`;
+        if (!activeObs.has(key)) activeObs.set(key, sl);
+      }
+    }
+    let idx = 0;
+    for (const sl of activeObs.values()) {
+      if (idx >= 6) break;
+      const gy = getTerrainHeight(sl.obsX, sl.obsZ);
+      _obsPos.set(sl.obsX, gy + 0.5, sl.obsZ);
+      const dist = camera.position.distanceTo(_obsPos);
+      if (dist >= 48) continue;
+      const fade = THREE.MathUtils.clamp((48 - dist) / 14, 0, 1);
+      const pulse = 0.82 + Math.sin(elapsed * 5.2 + idx) * 0.18;
+      const h = getCoverHighlight(idx);
+      h.visible = true;
+      h.position.set(sl.obsX, gy + 0.065, sl.obsZ);
+      h.userData.ring.scale.setScalar((sl.obsRadius || 1.4) * 1.12);
+      h.userData.ringMat.opacity = 0.68 * fade * pulse;
+      h.userData.pip.position.set(0, 1.55 + Math.sin(elapsed * 4.5 + idx) * 0.1, 0);
+      h.userData.pip.rotation.y = elapsed * 2.2;
+      h.userData.pipMat.opacity = 0.84 * fade * pulse;
+      idx++;
+    }
+    for (let i = idx; i < coverHighlightPool.length; i++) {
+      if (coverHighlightPool[i]) coverHighlightPool[i].visible = false;
+    }
+  }
 
   function stepCombat(rawDt, camera = null) {
     const rawClamped = Math.min(Math.max(0, rawDt), 0.05);
@@ -1033,6 +1310,7 @@ export function createCombat({
     if (simDt <= 0) return result;
     elapsed += simDt;
     squadCtrl.stepDangerZones(simDt);
+    squadCtrl.stepDirectors(elapsed, Math.max(0, elapsed - lastMatchDamageTime));
 
     // Prune stale combat-impact markers older than 3.5s
     while (stats.recentImpacts.length > 0 && elapsed - stats.recentImpacts[0].time > 3.5) {
@@ -1089,6 +1367,10 @@ export function createCombat({
         if (unit.poisonTimer === 0) unit.poisonDps = 0;
       }
       if (unit.stunTimer > 0) unit.stunTimer = Math.max(0, unit.stunTimer - simDt);
+      if (unit.hitStaggerTimer > 0) {
+        unit.hitStaggerTimer = Math.max(0, unit.hitStaggerTimer - simDt);
+        if (unit.hitStaggerTimer === 0) unit.hitTier = 0;
+      }
       if (unit.blindTimer > 0) unit.blindTimer = Math.max(0, unit.blindTimer - simDt);
       if (unit.hasteTimer > 0) {
         unit.hasteTimer = Math.max(0, unit.hasteTimer - simDt);
@@ -2034,6 +2316,7 @@ export function createCombat({
       }
 
       if (unit.definition.isHuman) {
+        const camDist = camera ? camera.position.distanceTo(unit.group.position) : 60;
         updateSoldierPose(unit, {
           elapsed,
           simDt,
@@ -2047,6 +2330,7 @@ export function createCombat({
           incapacitated,
           isDrowning: unit.isDrowning,
           inDeepWater: Boolean(inWaterGrounded && waterNow.isDeep),
+          cameraDist: camDist,
           prevX,
           prevZ
         });
@@ -2097,6 +2381,8 @@ export function createCombat({
     }
 
     effects.step(simDt);
+    updateCoverObstacleHighlights(camera);
+    updateDebugOverlays();
     separateUnits(units, simDt);
     for (const unit of units) {
       if (!unit.alive) continue;
@@ -2183,7 +2469,9 @@ export function createCombat({
         unit.model.contactShadow.position.y = 0.014;
       }
       unit.hp = unit.maxHp; unit.cooldown = 0; unit.vy = 0; unit.slowTimer = 0; unit.speedMultiplier = 1;
-      unit.hitFlashCooldown = 0; unit.hitRecoil = 0; unit.hitTilt = 0; unit.gustAnimTimer = 0; unit.lowFlutterTimer = 0; unit.gustFatigueCount = 0; unit.markedTimer = 0;
+      unit.hitFlashCooldown = 0; unit.hitRecoil = 0; unit.hitTilt = 0;
+      unit.hitStaggerTimer = 0; unit.hitTier = 0; unit.hitStyle = "heavy_stumble"; unit.hitDirLocalX = 0; unit.hitDirLocalZ = 1;
+      unit.gustAnimTimer = 0; unit.lowFlutterTimer = 0; unit.gustFatigueCount = 0; unit.markedTimer = 0;
       unit.targetGlowTimer = 0; unit.alertTimer = 0; unit.lastTarget = null;
       unit.noProgressTimer = 0; unit.lastTargetDist = Infinity; unit.ignoreTarget = null; unit.ignoreTargetTimer = 0; unit.unstickCount = 0;
       if (unit.model.teamRing) unit.model.teamRing.visible = true;
@@ -2191,6 +2479,9 @@ export function createCombat({
       if (unit.model.coverArc) unit.model.coverArc.visible = false;
       if (unit.model.alertChevron) unit.model.alertChevron.visible = false;
       if (unit.model.handMagMesh) unit.model.handMagMesh.visible = false;
+      if (unit.model.medBeaconMesh) unit.model.medBeaconMesh.visible = false;
+      if (unit.model.handGrenadeMesh) unit.model.handGrenadeMesh.visible = false;
+      if (unit.model.aimLaserMesh) unit.model.aimLaserMesh.visible = false;
       if (unit.model.magPivot) unit.model.magPivot.visible = true;
       if (unit.model.feedCoverPivot) unit.model.feedCoverPivot.rotation.x = 0;
       if (unit.model.barrelSwingPivot) unit.model.barrelSwingPivot.rotation.y = 0;
@@ -2229,6 +2520,8 @@ export function createCombat({
   function clearAll() {
     clearDynamic();
     effects.clear();
+    coverRingGeo.dispose();
+    coverShieldGeo.dispose();
     for (const unit of units) {
       restoreFlash(unit);
       disposeGroup(unit.group);
@@ -2251,11 +2544,19 @@ export function createCombat({
   function setShowCallouts(flag) {
     effects.setShowCallouts(flag);
   }
+  function setDebugAI(flag) {
+    debugAI = Boolean(flag);
+    updateDebugOverlays();
+  }
+  function setAutoTactics(flag) {
+    squadCtrl.setAutoTactics(flag);
+  }
   function getResult() { return result; }
   function getUnits() { return units; }
   function getStats() {
     let blueAlive = 0, redAlive = 0, blueTotal = 0, redTotal = 0;
     let squadEvades = 0, squadCovers = 0, squadHeals = 0, squadSignals = 0, squadReloads = 0;
+    let squadGrenades = 0, squadGrenadeFF = 0, squadSuppressions = 0, squadLosRepos = 0, squadFFHolds = 0;
     for (const u of units) {
       if (u.team === "blue") { blueTotal++; if (u.alive) blueAlive++; }
       else { redTotal++; if (u.alive) redAlive++; }
@@ -2265,6 +2566,11 @@ export function createCombat({
         squadHeals += u.sq.healCount || 0;
         squadSignals += u.sq.signalCount || 0;
         squadReloads += u.sq.reloadCount || 0;
+        squadGrenades += u.sq.grenadeCount || 0;
+        squadGrenadeFF += u.sq.grenadeFFCount || 0;
+        squadSuppressions += u.sq.suppressionCount || 0;
+        squadLosRepos += u.sq.losRepositionCount || 0;
+        squadFFHolds += u.sq.ffHoldCount || 0;
       }
     }
     return {
@@ -2277,7 +2583,22 @@ export function createCombat({
       redAlive,
       blueTotal,
       redTotal,
-      squadTelemetry: { evades: squadEvades, covers: squadCovers, heals: squadHeals, signals: squadSignals, reloads: squadReloads },
+      squadTelemetry: {
+        evades: squadEvades,
+        covers: squadCovers,
+        heals: squadHeals,
+        signals: squadSignals,
+        reloads: squadReloads,
+        grenades: squadGrenades,
+        grenadeFF: squadGrenadeFF,
+        suppressions: squadSuppressions,
+        losRepositions: squadLosRepos,
+        ffHolds: squadFFHolds
+      },
+      directors: {
+        blue: squadCtrl.getDirectorState("blue"),
+        red: squadCtrl.getDirectorState("red")
+      },
       staleTime: Math.max(0, elapsed - lastMatchDamageTime),
       recentImpacts: stats.recentImpacts
     };
@@ -2319,6 +2640,8 @@ export function createCombat({
     setTimeScale,
     setShowAllHp,
     setShowCallouts,
+    setDebugAI,
+    setAutoTactics,
     getResult,
     getUnits,
     getStats,

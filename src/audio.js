@@ -753,32 +753,155 @@ export function createAudioController() {
     if (!c || !masterGain) return;
     const now = c.currentTime;
     const p = pitchFactor();
+    // High-tech silenced DMR: sharp subsonic pneumatic puff + crisp high-frequency supersonic whip!
     const n = c.createBufferSource();
-    n.buffer = noisePink;
+    n.buffer = noiseWhite;
     const f = c.createBiquadFilter();
     f.type = "bandpass";
-    f.frequency.setValueAtTime(2400 * p, now);
-    f.Q.value = 2.6;
+    f.frequency.setValueAtTime(3400 * p, now);
+    f.frequency.exponentialRampToValueAtTime(1400 * p, now + 0.055);
+    f.Q.value = 3.1;
     const g = c.createGain();
-    g.gain.setValueAtTime(0.16, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    g.gain.setValueAtTime(0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
     n.connect(f);
     f.connect(g);
     g.connect(masterGain);
     n.start(now);
-    n.stop(now + 0.055);
+    n.stop(now + 0.065);
 
     const osc = c.createOscillator();
     const og = c.createGain();
     osc.type = "sine";
-    osc.frequency.setValueAtTime(420 * p, now);
-    osc.frequency.exponentialRampToValueAtTime(140 * p, now + 0.04);
-    og.gain.setValueAtTime(0.12, now);
-    og.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+    osc.frequency.setValueAtTime(980 * p, now);
+    osc.frequency.exponentialRampToValueAtTime(220 * p, now + 0.045);
+    og.gain.setValueAtTime(0.16, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.052);
     osc.connect(og);
     og.connect(masterGain);
     osc.start(now);
-    osc.stop(now + 0.05);
+    osc.stop(now + 0.055);
+  }
+
+  function playBipodDeploy() {
+    if (!canTrigger("bipod", 180)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor();
+    [0, 0.065].forEach((offset, i) => {
+      const osc = c.createOscillator();
+      const g = c.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime((i === 0 ? 640 : 420) * p, now + offset);
+      osc.frequency.exponentialRampToValueAtTime((i === 0 ? 220 : 120) * p, now + offset + 0.055);
+      g.gain.setValueAtTime(0.22, now + offset);
+      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.065);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.07);
+    });
+  }
+
+  function playMedicPrep() {
+    if (!canTrigger("medprep", 200)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(740, now);
+    osc.frequency.exponentialRampToValueAtTime(1046, now + 0.09);
+    g.gain.setValueAtTime(0.01, now);
+    g.gain.linearRampToValueAtTime(0.13, now + 0.018);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(g);
+    g.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 0.13);
+  }
+
+  function playSoldierStagger() {
+    if (!canTrigger("solstagger", 95)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor();
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(210 * p, now);
+    osc.frequency.exponentialRampToValueAtTime(64 * p, now + 0.14);
+    g.gain.setValueAtTime(0.32, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    osc.connect(g);
+    g.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
+  function playGrenadeThrow() {
+    if (!canTrigger("grenthrow", 150)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor();
+    const n = c.createBufferSource();
+    n.buffer = noisePink;
+    const f = c.createBiquadFilter();
+    f.type = "bandpass";
+    f.frequency.setValueAtTime(620 * p, now);
+    f.frequency.exponentialRampToValueAtTime(1650 * p, now + 0.12);
+    f.Q.value = 2.0;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.01, now);
+    g.gain.linearRampToValueAtTime(0.22, now + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    n.connect(f);
+    f.connect(g);
+    g.connect(masterGain);
+    n.start(now);
+    n.stop(now + 0.16);
+  }
+
+  function playGrenadeBlast() {
+    if (!canTrigger("grenblast", 160)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor();
+    const osc = c.createOscillator();
+    const og = c.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(145 * p, now);
+    osc.frequency.exponentialRampToValueAtTime(36 * p, now + 0.34);
+    const lp = c.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 320 * p;
+    og.gain.setValueAtTime(0.54, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    osc.connect(lp);
+    lp.connect(og);
+    og.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 0.38);
+
+    const n = c.createBufferSource();
+    n.buffer = noiseWhite;
+    const nf = c.createBiquadFilter();
+    nf.type = "lowpass";
+    nf.frequency.setValueAtTime(2200 * p, now);
+    nf.frequency.exponentialRampToValueAtTime(380 * p, now + 0.32);
+    const ng = c.createGain();
+    ng.gain.setValueAtTime(0.42, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    n.connect(nf);
+    nf.connect(ng);
+    ng.connect(masterGain);
+    n.start(now);
+    n.stop(now + 0.36);
   }
 
   function playMagOut() {
@@ -882,6 +1005,11 @@ export function createAudioController() {
     playHeavySupportShot,
     playSuppressedShot,
     playFoamLauncher,
+    playBipodDeploy,
+    playMedicPrep,
+    playSoldierStagger,
+    playGrenadeThrow,
+    playGrenadeBlast,
     playSquadWhistle,
     playMedicHeal,
     playMagOut,

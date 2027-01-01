@@ -7,6 +7,7 @@ import { createEnvironment } from "./environment.js";
 import { createAudioController } from "./audio.js";
 import { createCameraController } from "./camera.js";
 import { poseSoldierIdle } from "./combat/soldierAnimations.js";
+import { buildTacticalScenarios, runTacticalBenchmark } from "./tacticalBench.js";
 import {
   WATER_LEVEL,
   MAP_THEMES,
@@ -60,6 +61,7 @@ const state = {
   formation: [],
   combat: null,
   uiHidden: false,
+  autoTactics: true,
   inspectedUnit: null,
   hoveredUnit: null
 };
@@ -80,6 +82,11 @@ const camStatusChip = el("cam-status-chip");
 const pauseBtn = el("pause-btn");
 const showHpControl = el("show-hp");
 const showCalloutsControl = el("show-callouts");
+const debugAiControl = el("debug-ai");
+const squadDebugHud = el("squad-debug-hud");
+const debugBlueRow = el("debug-blue-row");
+const debugRedRow = el("debug-red-row");
+const autoTacticsBtn = el("toggle-auto-tactics");
 const audioToggleBtn = el("toggle-audio");
 const audioVolumeSlider = el("audio-volume");
 const uiToggleBtn = el("toggle-ui");
@@ -238,7 +245,11 @@ function describeUnitStatus(u) {
   if (state.mode === "SETUP") return "Đang dàn trận";
   if (!u.alive) return "Đã bị hạ gục";
   if (u.definition?.isHuman && u.sq) {
-    const ammoTag = ` · Đạn ${u.sq.ammo}/${u.sq.maxAmmo}`;
+    const extraRes =
+      u.definition.soldierRole === "medic" ? ` · Hồi ${u.sq.healCharges}/${u.sq.maxHealCharges}` :
+      u.definition.soldierRole === "rifle" ? ` · Lựu đạn ${u.sq.grenades}/1` : "";
+    const moraleTag = u.sq.moralePenaltyTimer > 0 ? " · Tinh thần -10% ROF" : "";
+    const ammoTag = ` · Đạn ${u.sq.ammo}/${u.sq.maxAmmo}${extraRes}${moraleTag}`;
     if (u.flipAir || u.flipRecoverAir) return "Bị hất văng ngửa trên không!" + ammoTag;
     if (u.flipTimer > 0) {
       const fp = 1 - u.flipTimer / Math.max(0.4, u.flipDuration || 1.85);
@@ -246,9 +257,15 @@ function describeUnitStatus(u) {
       return "Đang chống tay kỹ thuật đứng dậy!" + ammoTag;
     }
     if (u.rightingTimer > 0) return "Đang bật đứng dậy vào tư thế bắn!" + ammoTag;
+    if (u.hitStaggerTimer > 0 && u.hitTier >= 2) return "Bị đánh loạng choạng — mất nhịp bắn!" + ammoTag;
     if (u.rootTimer > 0) return "Bị trói tơ — cần Hỗ Trợ gỡ!" + ammoTag;
     const st = u.sq.state;
     if (st === "celebrate") return "Đang ăn mừng chiến thắng!";
+    if (st === "grenade_throw") return "Đang ném lựu đạn vào cụm địch!" + ammoTag;
+    if (st === "wounded_retreat") return "Dưới 30% HP — đang lùi về phía Hỗ Trợ!" + ammoTag;
+    if (st === "retreat_bound") return "Đang lùi luân phiên giữ khoảng cách an toàn!" + ammoTag;
+    if (st === "investigate") return "Mất tầm nhìn — tiến tới vị trí cuối cùng thấy địch!" + ammoTag;
+    if (st === "retreat_panic") return "Đang vừa lùi vừa bắn cầm cự!" + ammoTag;
     if (st === "reload") {
       if (u.definition.soldierRole === "support") return "Đang mở nắp M249 thay dây đạn!";
       if (u.definition.soldierRole === "medic") return "Đang mở nòng ngang nạp bọt M320!";
@@ -256,15 +273,19 @@ function describeUnitStatus(u) {
     }
     if (st === "check_ally") return "Đang quay nhìn kiểm tra đồng đội!" + ammoTag;
     if (st === "alert") return "Phát hiện mục tiêu — đang ra hiệu!" + ammoTag;
-    if (st === "evade") return "Đang né đòn báo trước!" + ammoTag;
-    if (st === "support_heal") return "Đang hồi máu / gỡ khống chế đồng đội" + ammoTag;
-    if (st === "cover_move") return "Đang lướt chiến thuật tới vật chắn" + ammoTag;
+    if (st === "evade") return "Đang nhào lộn né đòn báo trước!" + ammoTag;
+    if (st === "heal_prep") return "Đang giơ túi cứu thương chuẩn bị hồi máu!" + ammoTag;
+    if (st === "support_heal") return "Đang di chuyển tới hồi máu / gỡ khống chế đồng đội" + ammoTag;
+    if (st === "mark_prep") return "Đang bật tia laser ngắm đánh dấu mục tiêu!" + ammoTag;
+    if (st === "bipod_plant") return "Đang hạ chân chống M249 giữ vị trí!" + ammoTag;
+    if (st === "cover_scan") return "Vật chắn lộ góc — đang quan sát tìm chỗ nấp mới" + ammoTag;
+    if (st === "cover_look") return "Đang nhìn xác định vật chắn để chạy tới" + ammoTag;
+    if (st === "cover_move") return "Đang di chuyển chiến thuật tới vật chắn" + ammoTag;
     if (st === "cover_fire") return "Đang quỳ nấp vật chắn (-35% DMG) & bắn" + ammoTag;
-    if (st === "counter") {
-      if (u.definition.soldierRole === "support" && !u.sq.bipodDeployed) return "Đang dựng chân chống M249" + ammoTag;
-      return "Đang phối hợp phản công" + ammoTag;
-    }
-    return "Đang tuần tra tư thế Low-Ready" + ammoTag;
+    if (st === "overwatch_hold") return "Đang giữ mục tiêu yểm trợ đồng đội đổi vị trí" + ammoTag;
+    if (st === "regroup") return "Nhịp nghỉ ngắn — kiểm tra đồng đội & đổi mục tiêu" + ammoTag;
+    if (st === "counter") return "Đang phối hợp phản công" + ammoTag;
+    return "Đang tuần tra đội hình Low-Ready" + ammoTag;
   }
   if (u.isDrowning) return "Đang đuối nước!";
   if (u.coilTimer > 0) return "Đang quấn siết tiêm độc";
@@ -398,8 +419,27 @@ function updateHud() {
   for (const button of document.querySelectorAll("[data-action='fight']")) {
     button.disabled = state.mode !== "SETUP";
   }
+  updateSquadDebugHud();
   updateInspectCard();
   syncBodyMode();
+}
+
+function updateSquadDebugHud() {
+  if (!squadDebugHud) return;
+  const show = Boolean(debugAiControl?.checked && state.combat && state.mode !== "SETUP");
+  squadDebugHud.hidden = !show;
+  if (!show) return;
+  const dirs = state.combat.getStats().directors;
+  const fmt = (label, d) =>
+    d && d.aliveCount > 0
+      ? `${label}: [${d.stageVi}] · ${d.formationVi} · ${d.postureVi} (x${d.forceRatio})`
+      : "";
+  if (debugBlueRow) debugBlueRow.textContent = fmt("Tiểu đội Xanh", dirs?.blue);
+  if (debugRedRow) debugRedRow.textContent = fmt("Tiểu đội Đỏ", dirs?.red);
+  if (autoTacticsBtn) {
+    autoTacticsBtn.textContent = state.autoTactics ? "Chiến thuật tự động: Bật" : "Chiến thuật tự động: Tắt";
+    autoTacticsBtn.classList.toggle("active", state.autoTactics);
+  }
 }
 
 function disposeUnit(entry) {
@@ -463,6 +503,10 @@ function ghostTypeSync() {
         o.name === "highlight-ring" ||
         o.name === "cover-arc" ||
         o.name === "hand-reload-mag" ||
+        o.name === "aim-laser-beam" ||
+        o.name.startsWith("med-charge-pip-") ||
+        o.parent?.name === "hand-med-beacon" ||
+        o.parent?.name === "hand-frag-grenade" ||
         o.parent?.name === "alert-chevron"
       ) {
         o.visible = false;
@@ -708,8 +752,10 @@ function makeCombat() {
     }
   });
   state.combat.setTimeScale(state.timeScale);
+  state.combat.setAutoTactics(state.autoTactics);
   if (showHpControl) state.combat.setShowAllHp(showHpControl.checked);
   if (showCalloutsControl) state.combat.setShowCallouts(showCalloutsControl.checked);
+  if (debugAiControl) state.combat.setDebugAI(debugAiControl.checked);
 }
 
 function startFight() {
@@ -888,6 +934,19 @@ if (inspectClearBtn) {
 }
 if (showHpControl) showHpControl.addEventListener("change", () => state.combat?.setShowAllHp(showHpControl.checked));
 if (showCalloutsControl) showCalloutsControl.addEventListener("change", () => state.combat?.setShowCallouts(showCalloutsControl.checked));
+if (debugAiControl) {
+  debugAiControl.addEventListener("change", () => {
+    state.combat?.setDebugAI(debugAiControl.checked);
+    updateSquadDebugHud();
+  });
+}
+if (autoTacticsBtn) {
+  autoTacticsBtn.addEventListener("click", () => {
+    state.autoTactics = !state.autoTactics;
+    state.combat?.setAutoTactics(state.autoTactics);
+    updateSquadDebugHud();
+  });
+}
 
 function setSpeed(val) {
   state.timeScale = Number(val) || 1;
@@ -964,6 +1023,12 @@ addEventListener("keydown", (e) => {
     else reset();
   } else if (e.key === "p" || e.key === "P") {
     togglePause();
+  } else if (e.key === "d" || e.key === "D") {
+    if (debugAiControl) {
+      debugAiControl.checked = !debugAiControl.checked;
+      state.combat?.setDebugAI(debugAiControl.checked);
+      updateSquadDebugHud();
+    }
   } else if (e.key === "h" || e.key === "H") {
     toggleUi();
   } else if (e.key === "c" || e.key === "C") {
@@ -1039,12 +1104,94 @@ window.__INSECT_BENCH__ = {
     return reports;
   },
   getPresets: () => BATTLE_PRESETS,
-  getMaps: () => Object.keys(MAP_THEMES)
+  getMaps: () => Object.keys(MAP_THEMES),
+  runTacticalSuite(matchesPerMatchup = 40, tacticalFlags = null) {
+    const scenarios = buildTacticalScenarios(matchesPerMatchup);
+    return runTacticalBenchmark({ scenarios, findSafeSpawnCoords, audio, tacticalFlags });
+  }
 };
 
 function runBuiltInBenchIfRequested() {
   const params = new URLSearchParams(location.search);
   const mode = params.get("bench");
+  if (mode === "ablation") {
+    const n = Math.max(8, Math.min(40, Number(params.get("n")) || 40));
+    const baseOff = {
+      stage1Combat: true,
+      targetScoring2A: false,
+      bounding2B: false,
+      staggeredReload2C: false,
+      noFriendlyFire2D: false,
+      dynamicForm2E: false,
+      terrainBarrier2F: false,
+      memoryVision2G: false,
+      squadDirector3: false,
+      autoTactics: true
+    };
+    const stepsCfg = [
+      { id: "stage1_only", label: "GĐ1 (chưa GĐ2/3)", flags: { ...baseOff } },
+      { id: "+2A", label: "+2A Chia mục tiêu & khóa 1s", flags: { ...baseOff, targetScoring2A: true } },
+      { id: "+2B", label: "+2B Yểm hộ luân phiên", flags: { ...baseOff, targetScoring2A: true, bounding2B: true } },
+      { id: "+2C", label: "+2C Nạp đạn so le", flags: { ...baseOff, targetScoring2A: true, bounding2B: true, staggeredReload2C: true } },
+      { id: "+2D", label: "+2D Tránh bắn đồng đội", flags: { ...baseOff, targetScoring2A: true, bounding2B: true, staggeredReload2C: true, noFriendlyFire2D: true } },
+      { id: "+2E", label: "+2E Đổi đội hình theo địch", flags: { ...baseOff, targetScoring2A: true, bounding2B: true, staggeredReload2C: true, noFriendlyFire2D: true, dynamicForm2E: true } },
+      { id: "+2F", label: "+2F Lợi dụng hồ/gỗ & tránh góc", flags: { ...baseOff, targetScoring2A: true, bounding2B: true, staggeredReload2C: true, noFriendlyFire2D: true, dynamicForm2E: true, terrainBarrier2F: true } },
+      { id: "+2G", label: "+2G Trí nhớ & tầm nhìn thật", flags: { ...baseOff, targetScoring2A: true, bounding2B: true, staggeredReload2C: true, noFriendlyFire2D: true, dynamicForm2E: true, terrainBarrier2F: true, memoryVision2G: true } },
+      { id: "full_1_2_3", label: "FULL GĐ1 + GĐ2(A-G) + GĐ3", flags: { ...baseOff, targetScoring2A: true, bounding2B: true, staggeredReload2C: true, noFriendlyFire2D: true, dynamicForm2E: true, terrainBarrier2F: true, memoryVision2G: true, squadDirector3: true } }
+    ];
+    const results = stepsCfg.map((st) => ({
+      id: st.id,
+      label: st.label,
+      summary: window.__INSECT_BENCH__.runTacticalSuite(n, st.flags)
+    }));
+    window.__ABLATION_BENCH_RESULT__ = results;
+    const overlay = document.createElement("div");
+    overlay.id = "bench-report";
+    overlay.style.cssText =
+      "position:fixed;inset:16px;z-index:9999;background:rgba(15,23,42,0.96);color:#f8fafc;padding:18px;border-radius:14px;overflow:auto;font-family:system-ui,sans-serif;font-size:12px;line-height:1.45;border:1px solid #334155;";
+    overlay.innerHTML = `
+      <h2 style="margin:0 0 10px;font-size:17px;color:#38bdf8">SO SÁNH TỪNG MỤC A-G &amp; GĐ3 (${n} TRẬN/KÈO)</h2>
+      <pre id="ablation-bench-json" style="background:#0f172a;padding:10px;border-radius:8px;font-size:11px;overflow:auto">${JSON.stringify(results, null, 2)}</pre>`;
+    document.body.appendChild(overlay);
+    return;
+  }
+  if (mode === "tactical") {
+    const n = Math.max(4, Math.min(80, Number(params.get("n")) || 40));
+    const summary = window.__INSECT_BENCH__.runTacticalSuite(n, null);
+    window.__TACTICAL_BENCH_RESULT__ = summary;
+    const overlay = document.createElement("div");
+    overlay.id = "bench-report";
+    overlay.style.cssText =
+      "position:fixed;inset:16px;z-index:9999;background:rgba(15,23,42,0.96);color:#f8fafc;padding:18px;border-radius:14px;overflow:auto;font-family:system-ui,sans-serif;font-size:13px;line-height:1.45;border:1px solid #334155;";
+    const rows = summary
+      .map(
+        (r) =>
+          `<tr style="border-bottom:1px solid #1e293b">
+            <td style="padding:6px 8px;font-weight:700">${r.label}</td>
+            <td style="padding:6px 8px">${r.total}</td>
+            <td style="padding:6px 8px;font-weight:700;color:#4ade80">${r.winRate}% (X:${r.blueWinRate}% / Đ:${r.redWinRate}%)</td>
+            <td style="padding:6px 8px;color:${r.stalls === 0 ? "#4ade80" : "#f87171"}">${r.stalls}</td>
+            <td style="padding:6px 8px">${r.avgDuration}s</td>
+            <td style="padding:6px 8px">${r.avgSurvivors}/4</td>
+            <td style="padding:6px 8px">${r.avgMeleeCloseTime}s (${r.meleeReachedPct}%)</td>
+            <td style="padding:6px 8px">${r.standoffBreachMatches} trận (${r.avgBreachSteps} bước/trận)</td>
+          </tr>`
+      )
+      .join("");
+    overlay.innerHTML = `
+      <h2 style="margin:0 0 10px;font-size:18px;color:#38bdf8">BENCH CHIẾN THUẬT (${n} TRẬN/KÈO · TỔNG ${n * 3} TRẬN · ĐỔI 2 BÊN SÂN)</h2>
+      <table style="width:100%;border-collapse:collapse;text-align:left">
+        <thead><tr style="border-bottom:2px solid #334155;color:#94a3b8">
+          <th style="padding:6px 8px">Kèo</th><th style="padding:6px 8px">Trận</th><th style="padding:6px 8px">Tỉ lệ thắng lính</th>
+          <th style="padding:6px 8px">Kẹt</th><th style="padding:6px 8px">TB thời gian</th><th style="padding:6px 8px">Lính sống TB</th>
+          <th style="padding:6px 8px">TB địch áp sát</th><th style="padding:6px 8px">Vi phạm &lt;60% tầm</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <pre id="tactical-bench-json" style="margin-top:12px;background:#0f172a;padding:10px;border-radius:8px;font-size:11px;overflow:auto">${JSON.stringify(summary, null, 2)}</pre>`;
+    document.body.appendChild(overlay);
+    return;
+  }
   if (mode !== "1" && mode !== "soldiers") return;
   const mapIds = Object.keys(MAP_THEMES);
   const scenarios = [];

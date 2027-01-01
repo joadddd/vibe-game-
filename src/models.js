@@ -38,10 +38,10 @@ const SILHOUETTE_PROFILE = Object.freeze({
   stag_beetle: { sx: 1.08, sy: 1.06, sz: 1.14, crestY: 0.98, crestSize: 0.21 },
   centipede: { sx: 1.06, sy: 1.04, sz: 1.08, crestY: 0.52, crestSize: 0.18 },
   rhino: { sx: 1.14, sy: 1.14, sz: 1.16, crestY: 1.44, crestSize: 0.26 },
-  soldier_scout: { sx: 1.0, sy: 1.0, sz: 1.0, crestY: 1.54, crestSize: 0.13 },
-  soldier_rifle: { sx: 1.0, sy: 1.0, sz: 1.0, crestY: 1.54, crestSize: 0.13 },
-  soldier_support: { sx: 1.04, sy: 1.02, sz: 1.04, crestY: 1.56, crestSize: 0.14 },
-  soldier_medic: { sx: 1.0, sy: 1.0, sz: 1.0, crestY: 1.54, crestSize: 0.13 }
+  soldier_scout: { sx: 1.16, sy: 1.2, sz: 1.16, crestY: 1.56, crestSize: 0.16 },
+  soldier_rifle: { sx: 1.22, sy: 1.16, sz: 1.22, crestY: 1.56, crestSize: 0.17 },
+  soldier_support: { sx: 1.34, sy: 1.24, sz: 1.32, crestY: 1.62, crestSize: 0.19 },
+  soldier_medic: { sx: 1.22, sy: 1.18, sz: 1.22, crestY: 1.56, crestSize: 0.17 }
 });
 
 export function createInsectModel(id, team) {
@@ -56,12 +56,12 @@ export function createInsectModel(id, team) {
   const prof = SILHOUETTE_PROFILE[id] || { sx: 1, sy: 1, sz: 1, crestY: 0.65, crestSize: 0.16 };
   built.group.scale.set(prof.sx, prof.sy, prof.sz);
 
-  // Clear wide-angle team readability: ground team ring + dorsal/helmet team crest + dynamic selection/target highlight!
-  const ringR = Math.max(0.55, def.radius * 1.12);
+  // Clear wide-angle team readability: bold ground team ring + helmet/dorsal crest + dynamic highlight!
+  const ringR = built.isHumanModel ? Math.max(0.68, def.radius * 1.38) : Math.max(0.55, def.radius * 1.12);
   built.teamRing = teamRing(built.group, ringR, team, tint);
   built.highlightRing = highlightRing(built.group, ringR);
   const crestHost = built.isHumanModel && built.headPivot ? built.headPivot : (built.hoverGroup || built.group);
-  const crestY = built.isHumanModel && built.headPivot ? 0.3 : prof.crestY;
+  const crestY = built.isHumanModel && built.headPivot ? 0.36 : prof.crestY;
   built.teamCrest = teamCrest(crestHost, crestY, prof.crestSize, team, tint);
 
   return built;

@@ -17,7 +17,8 @@ const PROJECTILES = Object.freeze({
   bombardier: { speed: 14, arc: 2.3, color: 0xf97316, trailColor: 0xfdba74, size: 0.26 },
   bee: { speed: 20, arc: 0.45, color: 0xfacc15, trailColor: 0xfef08a, size: 0.13 },
   butterfly: { speed: 11.5, arc: 1.75, color: 0xfacc15, trailColor: 0xfef08a, size: 0.19 },
-  soldier_foam: { speed: 17.5, arc: 1.1, color: 0x22d3ee, trailColor: 0xa5f3fc, size: 0.22 }
+  soldier_foam: { speed: 17.5, arc: 1.1, color: 0x22d3ee, trailColor: 0xa5f3fc, size: 0.22 },
+  soldier_grenade: { speed: 15.0, arc: 2.8, color: 0x4d6b3c, trailColor: 0xfbbf24, size: 0.24 }
 });
 
 export function createProjectilesAndEffectsController(projectilesGroup, effectsGroup) {
@@ -538,6 +539,11 @@ export function createProjectilesAndEffectsController(projectilesGroup, effectsG
         const pop = t < 0.18 ? 0.6 + (t / 0.18) * 0.55 : 1.15 - (t - 0.18) * 0.2;
         effect.mesh.scale.set(effect.baseScaleX * pop, effect.baseScaleY * pop, 1);
         effect.mesh.material.opacity = t > 0.6 ? Math.max(0, 1 - (t - 0.6) / 0.4) : 1;
+      } else if (effect.kind === "tracerBolt") {
+        effect.mesh.position.lerpVectors(effect.start, effect.end, Math.min(1, t * 1.12));
+        const fade = t > 0.72 ? Math.max(0, 1 - (t - 0.72) / 0.28) : 1;
+        if (effect.outerMat) effect.outerMat.opacity = 0.92 * fade;
+        if (effect.coreMat) effect.coreMat.opacity = 0.98 * fade;
       } else if (effect.kind === "silkLine") {
         effect.mesh.material.opacity = 0.94 * (1 - t);
         const s = Math.max(0.15, 1 - t * 0.7);

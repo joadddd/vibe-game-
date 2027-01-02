@@ -1,23 +1,24 @@
 import * as THREE from "three";
 
-// Shared multi-map terrain system & O(1) queries for the 88x52 TABS Insect Battle Simulator.
-// Supports 3 distinct playable themed arenas, each with clear visual landmarks & gameplay traits:
-//   1. rain_garden   — Vườn Sau Mưa (3 vast 3-tier deep lakes, hills, mossy rocks & fallen logs)
-//   2. rotten_log    — Khúc Gỗ Mục  (elevated giant log bridge granting +18% speed / +15% dmg High Ground, ambush roots)
-//   3. rocky_outcrop — Bãi Đá       (3 tactical stone-canyon choke points + jumpable low outcrops for Grasshopper/Spider)
+// Shared multi-map terrain system & O(1) queries for the expanded 120x72 Riverine & Elephant-Grass Arena.
+// Supports 3 distinct playable themed arenas, each with vast deep lakes (up to 1.65m deep — chest/neck depth
+// for Special Forces water ambush!) & towering 2.2m–2.8m elephant-grass concealment thickets:
+//   1. rain_garden   — Vườn Sau Mưa (3 vast deep lakes, shoreline reeds/roots, 7 elephant-grass thickets)
+//   2. rotten_log    — Khúc Gỗ Mục  (giant elevated log bridge +18% speed / +15% dmg, 2 deep forest lakes, 6 thickets)
+//   3. rocky_outcrop — Bãi Đá       (3 stone-canyon choke points, 2 deep oasis lagoons, 5 elephant-grass thickets)
 
 export const WATER_LEVEL = -0.055;
-export const DEEP_WATER_D2 = 0.54;
-export const ABYSS_WATER_D2 = 0.22;
+export const DEEP_WATER_D2 = 0.74;
+export const ABYSS_WATER_D2 = 0.42;
 
 export const MAP_THEMES = Object.freeze({
   rain_garden: Object.freeze({
     id: "rain_garden",
     name: "Vườn Sau Mưa",
     shortName: "Vườn Mưa",
-    badge: "3 Đại Hồ Sâu",
+    badge: "3 Đại Hồ Sâu & Cỏ Voi",
     badgeColor: "#0284c7",
-    gameplayHint: "3 đại hồ sâu 3 tầng: loài to lội ngập sâu chậm tốc, Rết bơi chữ S cực nhanh, loài nhỏ rơi sâu sẽ đuối nước.",
+    gameplayHint: "Sân 120×72 với 3 đại hồ sâu tới cổ (đặc nhiệm ngụp phục kích), lau sậy ven bờ & 7 bãi cỏ voi cao quá đầu để rình tập kích.",
     baseSpeedMult: 1.0,
     skyTop: 0x4ea0e0,
     skyMid: 0xa1d8f4,
@@ -28,78 +29,81 @@ export const MAP_THEMES = Object.freeze({
     puddles: [
       {
         id: "puddle-center-north",
-        x: 0, z: -9.6, rx: 10.6, rz: 6.2, rot: 0.0,
+        x: 0, z: -12.6, rx: 16.0, rz: 9.6, rot: 0.0,
         lobes: [
-          { freq: 2, amp: 0.075, phase: 0.0 },
-          { freq: 3, amp: 0.052, phase: Math.PI * 0.5 },
+          { freq: 2, amp: 0.078, phase: 0.0 },
+          { freq: 3, amp: 0.055, phase: Math.PI * 0.5 },
           { freq: 5, amp: 0.028, phase: Math.PI * 0.5 }
         ],
         steppingStones: [
-          { angle: 2.72, radial: 0.81, r: 0.68, h: 0.16 },
-          { angle: 0.42, radial: 0.81, r: 0.68, h: 0.16 },
-          { angle: -1.12, radial: 0.84, r: 0.56, h: 0.14 },
-          { angle: -2.02, radial: 0.84, r: 0.56, h: 0.14 },
-          { angle: 1.98, radial: 0.85, r: 0.52, h: 0.13 },
-          { angle: 1.16, radial: 0.85, r: 0.52, h: 0.13 }
+          { angle: 2.72, radial: 0.83, r: 0.82, h: 0.18 },
+          { angle: 0.42, radial: 0.83, r: 0.82, h: 0.18 },
+          { angle: -1.12, radial: 0.85, r: 0.68, h: 0.16 },
+          { angle: -2.02, radial: 0.85, r: 0.68, h: 0.16 },
+          { angle: 1.98, radial: 0.86, r: 0.64, h: 0.15 },
+          { angle: 1.16, radial: 0.86, r: 0.64, h: 0.15 }
         ]
       },
       {
         id: "puddle-south-west",
-        x: -19.6, z: 11.4, rx: 8.6, rz: 5.4, rot: -0.2,
+        x: -26.5, z: 15.2, rx: 13.4, rz: 8.4, rot: -0.2,
         lobes: [
-          { freq: 2, amp: 0.082, phase: 0.4 },
+          { freq: 2, amp: 0.084, phase: 0.4 },
           { freq: 3, amp: 0.058, phase: 1.1 },
-          { freq: 4, amp: 0.03, phase: 2.3 }
+          { freq: 4, amp: 0.032, phase: 2.3 }
         ],
         steppingStones: [
-          { angle: 0.55, radial: 0.81, r: 0.62, h: 0.15 },
-          { angle: 2.45, radial: 0.83, r: 0.54, h: 0.13 },
-          { angle: -1.35, radial: 0.82, r: 0.58, h: 0.14 },
-          { angle: -0.35, radial: 0.84, r: 0.5, h: 0.12 }
+          { angle: 0.55, radial: 0.82, r: 0.74, h: 0.16 },
+          { angle: 2.45, radial: 0.84, r: 0.66, h: 0.15 },
+          { angle: -1.35, radial: 0.83, r: 0.7, h: 0.15 },
+          { angle: -0.35, radial: 0.85, r: 0.6, h: 0.14 }
         ]
       },
       {
         id: "puddle-south-east",
-        x: 19.6, z: 11.4, rx: 8.6, rz: 5.4, rot: 0.2,
+        x: 26.5, z: 15.2, rx: 13.4, rz: 8.4, rot: 0.2,
         lobes: [
-          { freq: 2, amp: 0.082, phase: -0.4 },
+          { freq: 2, amp: 0.084, phase: -0.4 },
           { freq: 3, amp: 0.058, phase: Math.PI - 1.1 },
-          { freq: 4, amp: 0.03, phase: -2.3 }
+          { freq: 4, amp: 0.032, phase: -2.3 }
         ],
         steppingStones: [
-          { angle: Math.PI - 0.55, radial: 0.81, r: 0.62, h: 0.15 },
-          { angle: Math.PI - 2.45, radial: 0.83, r: 0.54, h: 0.13 },
-          { angle: -Math.PI + 1.35, radial: 0.82, r: 0.58, h: 0.14 },
-          { angle: Math.PI + 0.35, radial: 0.84, r: 0.5, h: 0.12 }
+          { angle: Math.PI - 0.55, radial: 0.82, r: 0.74, h: 0.16 },
+          { angle: Math.PI - 2.45, radial: 0.84, r: 0.66, h: 0.15 },
+          { angle: -Math.PI + 1.35, radial: 0.83, r: 0.7, h: 0.15 },
+          { angle: Math.PI + 0.35, radial: 0.85, r: 0.6, h: 0.14 }
         ]
       }
     ],
     hills: [
-      { x: -31.0, z: -14.5, h: 1.05, sx: 10.5, sz: 7.5 },
-      { x: 31.0, z: -14.5, h: 1.05, sx: 10.5, sz: 7.5 },
-      { x: 0, z: 14.5, h: 0.82, sx: 9.8, sz: 6.4 },
-      { x: -35.0, z: 15.0, h: 0.78, sx: 8.2, sz: 6.2 },
-      { x: 35.0, z: 15.0, h: 0.78, sx: 8.2, sz: 6.2 },
-      { x: -15.5, z: -0.8, h: 0.42, sx: 6.8, sz: 5.2 },
-      { x: 15.5, z: -0.8, h: 0.42, sx: 6.8, sz: 5.2 }
+      { x: -43.0, z: -21.0, h: 1.25, sx: 14.0, sz: 10.0 },
+      { x: 43.0, z: -21.0, h: 1.25, sx: 14.0, sz: 10.0 },
+      { x: 0, z: 21.5, h: 0.96, sx: 13.5, sz: 8.8 },
+      { x: -48.0, z: 21.5, h: 0.9, sx: 11.2, sz: 8.4 },
+      { x: 48.0, z: 21.5, h: 0.9, sx: 11.2, sz: 8.4 },
+      { x: -22.5, z: -1.5, h: 0.48, sx: 9.2, sz: 7.0 },
+      { x: 22.5, z: -1.5, h: 0.48, sx: 9.2, sz: 7.0 }
     ],
     obstacles: [
-      { id: "rock-north-west", kind: "rock", x: -16.8, z: -15.6, radius: 2.35, height: 2.1, jumpable: false },
-      { id: "rock-north-east", kind: "rock", x: 16.8, z: -15.6, radius: 2.35, height: 2.1, jumpable: false },
-      { id: "rock-mid-west", kind: "rock", x: -9.5, z: 4.8, radius: 1.65, height: 1.15, jumpable: true },
-      { id: "rock-mid-east", kind: "rock", x: 9.5, z: 4.8, radius: 1.65, height: 1.15, jumpable: true },
-      { id: "rock-far-west", kind: "rock", x: -32.5, z: -2.2, radius: 1.85, height: 1.25, jumpable: true },
-      { id: "rock-far-east", kind: "rock", x: 32.5, z: -2.2, radius: 1.85, height: 1.25, jumpable: true },
-      { id: "log-center-south", kind: "log", x: 0, z: 4.2, length: 6.4, angle: 0.28, radius: 1.0, height: 1.0, jumpable: true },
-      { id: "log-back-north", kind: "log", x: 0, z: -20.2, length: 6.0, angle: -0.2, radius: 0.96, height: 0.98, jumpable: true }
+      { id: "rock-north-west", kind: "rock", x: -24.5, z: -22.5, radius: 2.7, height: 2.35, jumpable: false },
+      { id: "rock-north-east", kind: "rock", x: 24.5, z: -22.5, radius: 2.7, height: 2.35, jumpable: false },
+      { id: "rock-mid-west", kind: "rock", x: -12.8, z: 6.5, radius: 1.9, height: 1.25, jumpable: true },
+      { id: "rock-mid-east", kind: "rock", x: 12.8, z: 6.5, radius: 1.9, height: 1.25, jumpable: true },
+      { id: "rock-far-west", kind: "rock", x: -44.5, z: -3.2, radius: 2.2, height: 1.45, jumpable: true },
+      { id: "rock-far-east", kind: "rock", x: 44.5, z: -3.2, radius: 2.2, height: 1.45, jumpable: true },
+      { id: "log-center-south", kind: "log", x: 0, z: 5.8, length: 7.8, angle: 0.25, radius: 1.08, height: 1.08, jumpable: true },
+      { id: "log-back-north", kind: "log", x: 0, z: -28.0, length: 7.4, angle: -0.18, radius: 1.05, height: 1.05, jumpable: true }
     ],
     stickyZones: [],
     highGroundZones: [],
     tallGrassZones: [
-      { id: "grass-nw", x: -18.5, z: -11.5, r: 3.6 },
-      { id: "grass-sw", x: -18.0, z: 11.5, r: 3.5 },
-      { id: "grass-ne", x: 18.5, z: -11.5, r: 3.6 },
-      { id: "grass-se", x: 18.0, z: 11.5, r: 3.5 }
+      { id: "grass-nw", x: -24.0, z: -13.0, r: 5.2, height: 2.55 },
+      { id: "grass-ne", x: 24.0, z: -13.0, r: 5.2, height: 2.55 },
+      { id: "grass-mid-w", x: -15.8, z: 1.8, r: 4.8, height: 2.45 },
+      { id: "grass-mid-e", x: 15.8, z: 1.8, r: 4.8, height: 2.45 },
+      { id: "grass-sw", x: -12.0, z: 20.5, r: 5.0, height: 2.6 },
+      { id: "grass-se", x: 12.0, z: 20.5, r: 5.0, height: 2.6 },
+      { id: "grass-south", x: 0, z: 14.5, r: 4.6, height: 2.4 }
     ]
   }),
 
@@ -107,9 +111,9 @@ export const MAP_THEMES = Object.freeze({
     id: "rotten_log",
     name: "Khúc Gỗ Mục",
     shortName: "Gỗ Mục",
-    badge: "Đồi Gỗ Cao +15% ATK",
+    badge: "Đồi Gỗ Cao & Đầm Sâu",
     badgeColor: "#b45309",
-    gameplayHint: "Thân gỗ mục khổng lồ giữa sân tạo địa thế cao (+18% tốc chạy & +15% sát thương); rễ cây & cụm nấm tạo đường phục kích.",
+    gameplayHint: "Sân 120×72: thân gỗ mục khổng lồ (+18% tốc & +15% DMG), 2 đầm sâu ngập cổ để đặc nhiệm ẩn nấp & 6 bụi cỏ voi cao quá đầu.",
     baseSpeedMult: 1.0,
     skyTop: 0x5d999e,
     skyMid: 0xaed4c4,
@@ -120,49 +124,52 @@ export const MAP_THEMES = Object.freeze({
     puddles: [
       {
         id: "log-pool-north",
-        x: 0, z: -15.8, rx: 7.4, rz: 4.2, rot: 0.0,
+        x: 0, z: -22.2, rx: 13.5, rz: 7.4, rot: 0.0,
         lobes: [{ freq: 2, amp: 0.08, phase: 0 }, { freq: 3, amp: 0.05, phase: 1.57 }],
         steppingStones: [
-          { angle: 2.5, radial: 0.8, r: 0.54, h: 0.14 },
-          { angle: 0.64, radial: 0.8, r: 0.54, h: 0.14 }
+          { angle: 2.5, radial: 0.82, r: 0.68, h: 0.16 },
+          { angle: 0.64, radial: 0.82, r: 0.68, h: 0.16 },
+          { angle: -1.57, radial: 0.84, r: 0.6, h: 0.14 }
         ]
       },
       {
         id: "log-pool-south",
-        x: 0, z: 16.0, rx: 7.4, rz: 4.2, rot: 0.0,
+        x: 0, z: 22.4, rx: 13.5, rz: 7.4, rot: 0.0,
         lobes: [{ freq: 2, amp: 0.08, phase: 0 }, { freq: 3, amp: 0.05, phase: -1.57 }],
         steppingStones: [
-          { angle: -2.5, radial: 0.8, r: 0.54, h: 0.14 },
-          { angle: -0.64, radial: 0.8, r: 0.54, h: 0.14 }
+          { angle: -2.5, radial: 0.82, r: 0.68, h: 0.16 },
+          { angle: -0.64, radial: 0.82, r: 0.68, h: 0.16 },
+          { angle: 1.57, radial: 0.84, r: 0.6, h: 0.14 }
         ]
       }
     ],
     hills: [
-      { x: -30, z: -15, h: 0.9, sx: 9.5, sz: 7.0 },
-      { x: 30, z: -15, h: 0.9, sx: 9.5, sz: 7.0 },
-      { x: -30, z: 15, h: 0.85, sx: 9.5, sz: 7.0 },
-      { x: 30, z: 15, h: 0.85, sx: 9.5, sz: 7.0 }
+      { x: -42, z: -22, h: 1.05, sx: 13.0, sz: 9.5 },
+      { x: 42, z: -22, h: 1.05, sx: 13.0, sz: 9.5 },
+      { x: -42, z: 22, h: 1.0, sx: 13.0, sz: 9.5 },
+      { x: 42, z: 22, h: 1.0, sx: 13.0, sz: 9.5 }
     ],
-    // Giant elevated mossy log-ridge running through the center of the forest floor (walkable High Ground!)
     highGroundZones: [
-      { id: "giant-log-bridge", x: 0, z: 0, halfLen: 24.0, halfWidth: 4.8, height: 1.05 }
+      { id: "giant-log-bridge", x: 0, z: 0, halfLen: 33.0, halfWidth: 5.8, height: 1.15 }
     ],
     obstacles: [
-      { id: "stump-nw", kind: "stump", x: -15.5, z: -9.8, radius: 2.1, height: 1.65, jumpable: false },
-      { id: "stump-ne", kind: "stump", x: 15.5, z: -9.8, radius: 2.1, height: 1.65, jumpable: false },
-      { id: "stump-sw", kind: "stump", x: -15.5, z: 9.8, radius: 2.0, height: 1.55, jumpable: false },
-      { id: "stump-se", kind: "stump", x: 15.5, z: 9.8, radius: 2.0, height: 1.55, jumpable: false },
-      { id: "shroom-w", kind: "mushroom_cluster", x: -27.0, z: -0.6, radius: 1.5, height: 1.1, jumpable: true },
-      { id: "shroom-e", kind: "mushroom_cluster", x: 27.0, z: -0.6, radius: 1.5, height: 1.1, jumpable: true },
-      { id: "root-nw", kind: "log", x: -8.2, z: -10.5, length: 5.0, angle: 0.45, radius: 0.88, height: 0.9, jumpable: true },
-      { id: "root-ne", kind: "log", x: 8.2, z: -10.5, length: 5.0, angle: -0.45, radius: 0.88, height: 0.9, jumpable: true }
+      { id: "stump-nw", kind: "stump", x: -21.5, z: -13.2, radius: 2.4, height: 1.8, jumpable: false },
+      { id: "stump-ne", kind: "stump", x: 21.5, z: -13.2, radius: 2.4, height: 1.8, jumpable: false },
+      { id: "stump-sw", kind: "stump", x: -21.5, z: 13.2, radius: 2.3, height: 1.7, jumpable: false },
+      { id: "stump-se", kind: "stump", x: 21.5, z: 13.2, radius: 2.3, height: 1.7, jumpable: false },
+      { id: "shroom-w", kind: "mushroom_cluster", x: -38.0, z: -0.6, radius: 1.75, height: 1.2, jumpable: true },
+      { id: "shroom-e", kind: "mushroom_cluster", x: 38.0, z: -0.6, radius: 1.75, height: 1.2, jumpable: true },
+      { id: "root-nw", kind: "log", x: -11.5, z: -13.5, length: 6.2, angle: 0.45, radius: 0.96, height: 0.96, jumpable: true },
+      { id: "root-ne", kind: "log", x: 11.5, z: -13.5, length: 6.2, angle: -0.45, radius: 0.96, height: 0.96, jumpable: true }
     ],
     stickyZones: [],
     tallGrassZones: [
-      { id: "log-grass-w", x: -22.0, z: -7.5, r: 3.4 },
-      { id: "log-grass-sw", x: -21.5, z: 8.0, r: 3.4 },
-      { id: "log-grass-e", x: 22.0, z: -7.5, r: 3.4 },
-      { id: "log-grass-se", x: 21.5, z: 8.0, r: 3.4 }
+      { id: "log-grass-nw", x: -29.5, z: -11.0, r: 5.0, height: 2.55 },
+      { id: "log-grass-sw", x: -29.0, z: 11.5, r: 5.0, height: 2.55 },
+      { id: "log-grass-ne", x: 29.5, z: -11.0, r: 5.0, height: 2.55 },
+      { id: "log-grass-se", x: 29.0, z: 11.5, r: 5.0, height: 2.55 },
+      { id: "log-grass-cn", x: -12.0, z: 13.0, r: 4.5, height: 2.4 },
+      { id: "log-grass-cs", x: 12.0, z: 13.0, r: 4.5, height: 2.4 }
     ]
   }),
 
@@ -170,9 +177,9 @@ export const MAP_THEMES = Object.freeze({
     id: "rocky_outcrop",
     name: "Bãi Đá",
     shortName: "Bãi Đá",
-    badge: "Hẻm Đá Chiến Thuật",
+    badge: "Hẻm Đá & 2 Đầm Ốc Đảo",
     badgeColor: "#64748b",
-    gameplayHint: "3 hẻm đá hẹp chia chiến tuyến & mỏm đá thấp có thể nhảy vượt — lý tưởng cho Châu Chấu, Nhện đánh tập hậu và Bọ Pháo núp đá.",
+    gameplayHint: "Sân 120×72: 3 hẻm đá hẹp, 2 đầm ốc đảo sâu để đặc nhiệm ngụp phục kích & 5 bãi cỏ voi mọc quanh hẻm đá.",
     baseSpeedMult: 1.02,
     skyTop: 0x3b8ed6,
     skyMid: 0x99d2f2,
@@ -182,41 +189,51 @@ export const MAP_THEMES = Object.freeze({
     sunIntensity: 2.8,
     puddles: [
       {
-        id: "oasis-spring",
-        x: 0, z: -16.8, rx: 6.4, rz: 3.8, rot: 0.0,
-        lobes: [{ freq: 2, amp: 0.07, phase: 0 }, { freq: 3, amp: 0.045, phase: 1.57 }],
+        id: "oasis-spring-north",
+        x: 0, z: -22.8, rx: 12.4, rz: 6.8, rot: 0.0,
+        lobes: [{ freq: 2, amp: 0.075, phase: 0 }, { freq: 3, amp: 0.048, phase: 1.57 }],
         steppingStones: [
-          { angle: 2.4, radial: 0.8, r: 0.52, h: 0.14 },
-          { angle: 0.74, radial: 0.8, r: 0.52, h: 0.14 }
+          { angle: 2.4, radial: 0.82, r: 0.65, h: 0.16 },
+          { angle: 0.74, radial: 0.82, r: 0.65, h: 0.16 }
+        ]
+      },
+      {
+        id: "oasis-spring-south",
+        x: 0, z: 23.0, rx: 11.2, rz: 6.2, rot: 0.0,
+        lobes: [{ freq: 2, amp: 0.075, phase: 0.5 }, { freq: 3, amp: 0.045, phase: -1.2 }],
+        steppingStones: [
+          { angle: -2.4, radial: 0.82, r: 0.62, h: 0.15 },
+          { angle: -0.74, radial: 0.82, r: 0.62, h: 0.15 }
         ]
       }
     ],
     hills: [
-      { x: -24, z: -12, h: 1.15, sx: 9.0, sz: 7.5 },
-      { x: 24, z: -12, h: 1.15, sx: 9.0, sz: 7.5 },
-      { x: -24, z: 12, h: 1.05, sx: 9.0, sz: 7.5 },
-      { x: 24, z: 12, h: 1.05, sx: 9.0, sz: 7.5 },
-      { x: 0, z: 0, h: 0.45, sx: 11.0, sz: 8.0 }
+      { x: -34, z: -17, h: 1.3, sx: 12.5, sz: 10.2 },
+      { x: 34, z: -17, h: 1.3, sx: 12.5, sz: 10.2 },
+      { x: -34, z: 17, h: 1.2, sx: 12.5, sz: 10.2 },
+      { x: 34, z: 17, h: 1.2, sx: 12.5, sz: 10.2 },
+      { x: 0, z: 0, h: 0.5, sx: 14.5, sz: 10.5 }
     ],
     obstacles: [
-      // Tall stone canyon pillars framing 3 clear tactical passes (North / Center / South)
-      { id: "pillar-c-n", kind: "rock", x: 0, z: -6.2, radius: 2.45, height: 2.45, jumpable: false },
-      { id: "pillar-c-s", kind: "rock", x: 0, z: 6.8, radius: 2.45, height: 2.45, jumpable: false },
-      { id: "pillar-w-n", kind: "rock", x: -16.5, z: -11.5, radius: 2.25, height: 2.2, jumpable: false },
-      { id: "pillar-e-n", kind: "rock", x: 16.5, z: -11.5, radius: 2.25, height: 2.2, jumpable: false },
-      { id: "pillar-w-s", kind: "rock", x: -16.5, z: 12.0, radius: 2.25, height: 2.2, jumpable: false },
-      { id: "pillar-e-s", kind: "rock", x: 16.5, z: 12.0, radius: 2.25, height: 2.2, jumpable: false },
-      // Jumpable tactical cover stones for Grasshopper/Spider vaulting
-      { id: "low-rock-w1", kind: "rock", x: -9.5, z: 0.2, radius: 1.55, height: 1.02, jumpable: true },
-      { id: "low-rock-e1", kind: "rock", x: 9.5, z: 0.2, radius: 1.55, height: 1.02, jumpable: true },
-      { id: "low-rock-w2", kind: "rock", x: -27.5, z: -0.5, radius: 1.65, height: 1.08, jumpable: true },
-      { id: "low-rock-e2", kind: "rock", x: 27.5, z: -0.5, radius: 1.65, height: 1.08, jumpable: true }
+      { id: "pillar-c-n", kind: "rock", x: 0, z: -8.6, radius: 2.75, height: 2.65, jumpable: false },
+      { id: "pillar-c-s", kind: "rock", x: 0, z: 9.0, radius: 2.75, height: 2.65, jumpable: false },
+      { id: "pillar-w-n", kind: "rock", x: -23.0, z: -15.5, radius: 2.55, height: 2.4, jumpable: false },
+      { id: "pillar-e-n", kind: "rock", x: 23.0, z: -15.5, radius: 2.55, height: 2.4, jumpable: false },
+      { id: "pillar-w-s", kind: "rock", x: -23.0, z: 16.0, radius: 2.55, height: 2.4, jumpable: false },
+      { id: "pillar-e-s", kind: "rock", x: 23.0, z: 16.0, radius: 2.55, height: 2.4, jumpable: false },
+      { id: "low-rock-w1", kind: "rock", x: -13.0, z: 0.4, radius: 1.8, height: 1.12, jumpable: true },
+      { id: "low-rock-e1", kind: "rock", x: 13.0, z: 0.4, radius: 1.8, height: 1.12, jumpable: true },
+      { id: "low-rock-w2", kind: "rock", x: -38.5, z: -0.6, radius: 1.95, height: 1.18, jumpable: true },
+      { id: "low-rock-e2", kind: "rock", x: 38.5, z: -0.6, radius: 1.95, height: 1.18, jumpable: true }
     ],
     stickyZones: [],
     highGroundZones: [],
     tallGrassZones: [
-      { id: "rock-grass-w", x: -21.5, z: -4.5, r: 3.2 },
-      { id: "rock-grass-e", x: 21.5, z: 4.5, r: 3.2 }
+      { id: "rock-grass-w1", x: -29.5, z: -6.5, r: 4.8, height: 2.45 },
+      { id: "rock-grass-e1", x: 29.5, z: 6.5, r: 4.8, height: 2.45 },
+      { id: "rock-grass-w2", x: -13.5, z: -13.5, r: 4.5, height: 2.35 },
+      { id: "rock-grass-e2", x: 13.5, z: 13.5, r: 4.5, height: 2.35 },
+      { id: "rock-grass-c", x: 0, z: 0.2, r: 4.4, height: 2.35 }
     ]
   })
 });
@@ -326,6 +343,25 @@ export function getWaterCapability(unitId) {
 
 export function canCrossDeepWater(unitId) {
   return getWaterCapability(unitId) !== "shallow_only";
+}
+
+export function getInitialWaterSpawnY(unitId, x, z) {
+  const gy = getTerrainHeight(x, z);
+  const w = getWaterInfo(x, z);
+  if (!w.inWater || !w.isDeep) return gy;
+  const cap = getWaterCapability(unitId);
+  if (cap === "fly") return gy;
+  if (cap === "wade_slow") {
+    // Soldiers in deep water start genuinely chest/shoulder-deep (~1.06m submerged) instead of ankle-deep!
+    return Math.max(gy, WATER_LEVEL - 1.06);
+  }
+  if (cap === "wade_deep") {
+    const sub = unitId === "rhino" ? (w.isAbyss ? 0.98 : 0.76) : unitId === "stag_beetle" ? (w.isAbyss ? 0.8 : 0.62) : (w.isAbyss ? 0.66 : 0.5);
+    return Math.max(gy, WATER_LEVEL - sub);
+  }
+  if (cap === "swim") return Math.max(gy, WATER_LEVEL - 0.065);
+  if (cap === "raft") return Math.max(gy, WATER_LEVEL - (unitId === "spider" ? 0.11 : 0.2));
+  return Math.max(gy, WATER_LEVEL - 0.12);
 }
 
 export function getPuddleOutlineScale(p, angle) {
@@ -495,15 +531,17 @@ export function getTerrainHeight(x, z) {
     }
   }
 
-  // Sculpt 3-tier deep lake basins
+  // Sculpt truly deep 3-tier riverine lake basins (up to ~2.60m deep: narrow shallow shore dropping swiftly to chest/overhead depth!)
   for (let i = 0; i < TERRAIN_PUDDLES.length; i++) {
     const p = TERRAIN_PUDDLES[i];
     const d2 = puddleNormalizedDist2(p, x, z);
-    if (d2 < 2.3) {
-      const outerBasin = Math.exp(-d2 * 1.48);
-      const midDrop = smoothstep(0.64, 0.36, d2) * 0.62;
-      const abyssDrop = smoothstep(0.3, 0.06, d2) * 0.42;
-      h = h * (1 - Math.min(1, outerBasin * 1.3)) - (0.31 * outerBasin + midDrop + abyssDrop);
+    if (d2 < 2.25) {
+      const shoreBlend = Math.exp(-d2 * 1.65);
+      const shelfDrop = smoothstep(0.96, 0.7, d2) * 0.96;   // Steep shoreline shelf -> ~1.05m chest-deep rapidly!
+      const deepDrop = smoothstep(0.76, 0.36, d2) * 0.98;   // Wide deep basin -> ~2.05m over-head water!
+      const abyssDrop = smoothstep(0.42, 0.06, d2) * 0.54;  // Dark abyssal trench -> ~2.60m true deep lake!
+      const flatten = Math.min(1, shoreBlend * 1.45 + smoothstep(1.12, 0.88, d2));
+      h = h * (1 - flatten) - (0.18 * shoreBlend + shelfDrop + deepDrop + abyssDrop);
     }
   }
   return h;
@@ -642,9 +680,9 @@ export function findBestCoverSlot(unit, threatX, threatZ, occupiedSlots = [], ma
     const awayZ = (c.z - threatZ) / distThreatToObs;
     const perpX = -awayZ;
     const perpZ = awayX;
-    const standDist = c.radius + ur + 0.56;
+    const standDist = c.radius + ur + 0.78; // ATP 3-06 Standoff Distance: stay ~1 arm's length back so barrel never flags cover!
 
-    // Prefer flank/corner peeking positions (0.68 / -0.68 rad) so soldier gets cover AND clean LOS past edge!
+    // Prefer flank/corner peeking positions (0.68 / -0.68 rad) so soldier gets cover AND clean Slicing-the-Pie edge!
     const angles = [0.68, -0.68, 0.42, -0.42, 0];
     for (let k = 0; k < angles.length; k++) {
       const a = angles[k];
@@ -685,7 +723,8 @@ export function findBestCoverSlot(unit, threatX, threatZ, occupiedSlots = [], ma
           obsX: c.x,
           obsZ: c.z,
           obsRadius: c.radius,
-          obsKind: c.kind
+          obsKind: c.kind,
+          leanSide: a === 0 ? 1 : (a > 0 ? 1 : -1)
         };
       }
     }
@@ -737,18 +776,19 @@ export function hasLineOfSight(x1, z1, x2, z2, ignoreParentId = null) {
   return { clear: true, blocker: null, hitX: x2, hitZ: z2, hitT: 1 };
 }
 
-// Stage 2F safety guard: never back into deep water, solid obstacles, arena edges, or dead-end corners!
-export function isUnsafeRetreatPoint(x, z, radius = 0.45) {
-  if (Math.abs(x) > 38.5 || Math.abs(z) > 21.8) return true;
+// Stage 2F safety guard: never back into solid obstacles, arena edges, or dead-end corners!
+// When allowDeepWater = true (Special Forces riverine ambush / lake flank), deep water is permitted!
+export function isUnsafeRetreatPoint(x, z, radius = 0.45, allowDeepWater = false) {
+  if (Math.abs(x) > 55.5 || Math.abs(z) > 32.0) return true;
   // Dead-end corner exclusion zones
-  if (Math.abs(x) > 32.5 && Math.abs(z) > 16.5) return true;
-  if (getWaterInfo(x, z).isDeep) return true;
+  if (Math.abs(x) > 49.0 && Math.abs(z) > 26.5) return true;
+  if (!allowDeepWater && getWaterInfo(x, z).isDeep) return true;
   if (isPlacementBlocked(x, z, radius)) return true;
   return false;
 }
 
-// Compute a smooth, corner-safe & deep-water-safe retreat direction away from threat (Stage 2F & 3B)!
-export function computeSafeRetreatDir(ux, uz, awayX, awayZ, radius = 0.5) {
+// Compute a smooth, corner-safe retreat direction away from threat (Stage 2F & 3B)!
+export function computeSafeRetreatDir(ux, uz, awayX, awayZ, radius = 0.5, allowDeepWater = false) {
   let bx = awayX;
   let bz = awayZ;
   const bl = Math.hypot(bx, bz) || 1;
@@ -773,18 +813,20 @@ export function computeSafeRetreatDir(ux, uz, awayX, awayZ, radius = 0.5) {
     const pzFar = uz + dz * 6.0;
 
     let score = Math.cos(a) * 4.5; // Prefer directly away from threat
-    if (Math.abs(px) > 39.5 || Math.abs(pz) > 22.2) score -= 24;
-    if (Math.abs(pxFar) > 40.5 || Math.abs(pzFar) > 22.8) score -= 10;
-    // Penalize heading toward dead-end corners; reward curving along open arena center!
-    if (Math.abs(px) > 31.5 && Math.abs(pz) > 15.8) score -= 14;
-    if (Math.abs(pxFar) > 32.5 && Math.abs(pzFar) > 16.5) score -= 9;
-    if (getWaterInfo(px, pz).isDeep) score -= 22;
-    else if (getWaterInfo(px, pz).inWater) score -= 4.5;
-    if (getWaterInfo(pxFar, pzFar).isDeep) score -= 9;
+    if (Math.abs(px) > 56.5 || Math.abs(pz) > 32.8) score -= 24;
+    if (Math.abs(pxFar) > 57.5 || Math.abs(pzFar) > 33.4) score -= 10;
+    if (Math.abs(px) > 48.5 && Math.abs(pz) > 25.8) score -= 14;
+    if (Math.abs(pxFar) > 49.5 && Math.abs(pzFar) > 26.5) score -= 9;
+    if (!allowDeepWater) {
+      if (getWaterInfo(px, pz).isDeep) score -= 14;
+      else if (getWaterInfo(px, pz).inWater) score -= 2.5;
+      if (getWaterInfo(pxFar, pzFar).isDeep) score -= 6;
+    } else if (getWaterInfo(px, pz).isDeep) {
+      score += 3.5; // Reward sliding along deep water channel when executing riverine maneuver!
+    }
     if (isPlacementBlocked(px, pz, radius)) score -= 18;
-    // Slight inward centering bias when near edges so kiting naturally orbits the arena!
-    const distFromCenterNow = Math.hypot(ux / 40, uz / 23);
-    const distFromCenterNext = Math.hypot(px / 40, pz / 23);
+    const distFromCenterNow = Math.hypot(ux / 56, uz / 33);
+    const distFromCenterNext = Math.hypot(px / 56, pz / 33);
     if (distFromCenterNow > 0.72) {
       score += (distFromCenterNow - distFromCenterNext) * 8.0;
     }
@@ -796,6 +838,60 @@ export function computeSafeRetreatDir(ux, uz, awayX, awayZ, radius = 0.5) {
     }
   }
   return { x: bestX, z: bestZ };
+}
+
+// Find an ideal Special Forces submerged water ambush position inside a nearby deep lake!
+export function findWaterAmbushSpot(unit, threatX, threatZ, minDist = 7.5, maxDist = 20.0) {
+  const ux = unit.group.position.x;
+  const uz = unit.group.position.z;
+  let best = null;
+  let bestScore = Infinity;
+
+  for (let i = 0; i < TERRAIN_PUDDLES.length; i++) {
+    const p = TERRAIN_PUDDLES[i];
+    const dToPuddle = Math.hypot(p.x - ux, p.z - uz);
+    if (dToPuddle > 24.0) continue;
+    for (let k = 0; k < 8; k++) {
+      const ang = (k / 8) * Math.PI * 2;
+      const pt = getPuddleWorldPoint(p, ang, 0.58); // Genuinely deep chest/neck water zone!
+      if (isPlacementBlocked(pt.x, pt.z, 0.5)) continue;
+      const wi = getWaterInfo(pt.x, pt.z);
+      if (!wi.isDeep || wi.depth < 1.15) continue;
+      const tDist = Math.hypot(pt.x - threatX, pt.z - threatZ);
+      if (tDist < minDist || tDist > maxDist) continue;
+      if (!hasLineOfSight(pt.x, pt.z, threatX, threatZ).clear) continue;
+      const travel = Math.hypot(pt.x - ux, pt.z - uz);
+      if (travel > 18.0) continue;
+      const score = travel + Math.abs(tDist - (minDist + 4.0)) * 0.45;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { x: pt.x, z: pt.z, puddleId: p.id };
+      }
+    }
+  }
+  return best;
+}
+
+// Find a nearby towering elephant-grass thicket for concealed ambush or flanking!
+export function findElephantGrassSpot(unit, threatX, threatZ, minDist = 7.0, maxDist = 21.0) {
+  const ux = unit.group.position.x;
+  const uz = unit.group.position.z;
+  let best = null;
+  let bestScore = Infinity;
+
+  for (let i = 0; i < TALL_GRASS_ZONES.length; i++) {
+    const gz = TALL_GRASS_ZONES[i];
+    const travel = Math.hypot(gz.x - ux, gz.z - uz);
+    if (travel > 22.0) continue;
+    const tDist = Math.hypot(gz.x - threatX, gz.z - threatZ);
+    if (tDist < minDist || tDist > maxDist) continue;
+    const score = travel + Math.abs(tDist - (minDist + 4.5)) * 0.4;
+    if (score < bestScore) {
+      bestScore = score;
+      best = { x: gz.x, z: gz.z, r: gz.r, id: gz.id };
+    }
+  }
+  return best;
 }
 
 // Stage 1A & 2D helper: find nearest safe lateral firing angle with unobstructed LOS (and >= minDist from threat)!

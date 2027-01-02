@@ -1,8 +1,232 @@
 import * as THREE from "three";
+import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
 const geometries = new Map();
 const materials = new Map();
 const textures = new Map();
+
+// Smooth beveled rounded-box geometry for painted chunky toy-soldier parts (centered at origin, clean box UVs!)
+export function createRoundedBoxGeometry(width, height, depth, radius = 0.02, bevelSegs = 2) {
+  const r = Math.min(radius, width * 0.42, height * 0.42, depth * 0.42);
+  const iw = Math.max(0.002, width - r * 2);
+  const ih = Math.max(0.002, height - r * 2);
+  const hw = iw * 0.5;
+  const hh = ih * 0.5;
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw, -hh - r);
+  shape.lineTo(hw, -hh - r);
+  shape.quadraticCurveTo(hw + r, -hh - r, hw + r, -hh);
+  shape.lineTo(hw + r, hh);
+  shape.quadraticCurveTo(hw + r, hh + r, hw, hh + r);
+  shape.lineTo(-hw, hh + r);
+  shape.quadraticCurveTo(-hw - r, hh + r, -hw - r, hh);
+  shape.lineTo(-hw - r, -hh);
+  shape.quadraticCurveTo(-hw - r, -hh - r, -hw, -hh - r);
+
+  const coreDepth = Math.max(0.002, depth - r * 2);
+  const raw = new THREE.ExtrudeGeometry(shape, {
+    depth: coreDepth,
+    bevelEnabled: true,
+    bevelThickness: r,
+    bevelSize: r,
+    bevelSegments: bevelSegs,
+    curveSegments: Math.max(2, bevelSegs + 1)
+  });
+  raw.translate(0, 0, -coreDepth * 0.5);
+  // Strip flat ExtrudeGeometry normals/UVs and weld shared vertices so bevels shade silky-smooth like painted vinyl!
+  raw.deleteAttribute("normal");
+  raw.deleteAttribute("uv");
+  const geo = mergeVertices(raw, 1e-4);
+  raw.dispose();
+  geo.computeVertexNormals();
+  // Clean tri-planar style UVs so camo wraps evenly on front, side, and top faces!
+  const pos = geo.attributes.position;
+  const norm = geo.attributes.normal;
+  const uvs = new Float32Array(pos.count * 2);
+  const scale = 2.6;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const ax = Math.abs(norm.getX(i));
+    const ay = Math.abs(norm.getY(i));
+    const az = Math.abs(norm.getZ(i));
+    if (ax >= ay && ax >= az) {
+      uvs[i * 2] = z * scale + 0.5;
+      uvs[i * 2 + 1] = y * scale + 0.5;
+    } else if (ay >= ax && ay >= az) {
+      uvs[i * 2] = x * scale + 0.5;
+      uvs[i * 2 + 1] = z * scale + 0.5;
+    } else {
+      uvs[i * 2] = x * scale + 0.5;
+      uvs[i * 2 + 1] = y * scale + 0.5;
+    }
+  }
+  geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  return geo;
+}
+
+// Smooth welded LatheGeometry builder for military BDU bloused trousers & tapered tucked shins with concentric joint spheres!
+export function createBlousedLimbLathe(profilePairs, radialSegs = 12) {
+  const pts = profilePairs.map(([r, y]) => new THREE.Vector2(Math.max(0.0005, r), y));
+  const raw = new THREE.LatheGeometry(pts, radialSegs);
+  raw.deleteAttribute("normal");
+  raw.deleteAttribute("uv");
+  const geo = mergeVertices(raw, 1e-4);
+  raw.dispose();
+  geo.computeVertexNormals();
+  // Clean seam-free tri-planar camo UVs on welded mesh!
+  const pos = geo.attributes.position;
+  const norm = geo.attributes.normal;
+  const uvs = new Float32Array(pos.count * 2);
+  const scale = 2.6;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const ax = Math.abs(norm.getX(i));
+    const ay = Math.abs(norm.getY(i));
+    const az = Math.abs(norm.getZ(i));
+    if (ax >= ay && ax >= az) {
+      uvs[i * 2] = z * scale + 0.5;
+      uvs[i * 2 + 1] = y * scale + 0.5;
+    } else if (ay >= ax && ay >= az) {
+      uvs[i * 2] = x * scale + 0.5;
+      uvs[i * 2 + 1] = z * scale + 0.5;
+    } else {
+      uvs[i * 2] = x * scale + 0.5;
+      uvs[i * 2 + 1] = y * scale + 0.5;
+    }
+  }
+  geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  return geo;
+}
+
+// Merge multiple transformed sub-geometries of the same material into a SINGLE shared BufferGeometry (drastically cuts draw calls!)
+export function mergeNormalizedGeos(entries) {
+  const prepared = [];
+  const mat4 = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  const posV = new THREE.Vector3();
+  const sclV = new THREE.Vector3();
+
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    const base = e.geo;
+    const g = base.index ? base.toNonIndexed() : base.clone();
+    // Strip extra attributes and ensure position + normal + uv exist consistently
+    for (const attr of Object.keys(g.attributes)) {
+      if (attr !== "position" && attr !== "normal" && attr !== "uv") {
+        g.deleteAttribute(attr);
+      }
+    }
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (!g.attributes.uv) {
+      const cnt = g.attributes.position.count;
+      g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(cnt * 2), 2));
+    }
+    posV.set(...(e.pos || [0, 0, 0]));
+    euler.set(...(e.rot || [0, 0, 0]));
+    quat.setFromEuler(euler);
+    sclV.set(...(e.scale || [1, 1, 1]));
+    mat4.compose(posV, quat, sclV);
+    g.applyMatrix4(mat4);
+    prepared.push(g);
+  }
+  const merged = mergeGeometries(prepared, false);
+  for (const g of prepared) g.dispose();
+  if (!merged) throw new Error("Failed to merge soldier sub-geometries.");
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+// Shared muted tactical woodland/earth camo CanvasTexture for BOTH Blue & Red toy soldiers!
+export function getMutedCamoTexture() {
+  if (!textures.has("toy-muted-camo")) {
+    const size = 256;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+
+    // Clean muted olive-sage base (low saturation, painted miniature look without crushing into black in shadow)
+    ctx.fillStyle = "#6b7a5d";
+    ctx.fillRect(0, 0, size, size);
+
+    // Deterministic organic rounded camo blotches tiled seamlessly across edges
+    const blotches = [
+      // Muted warm khaki patches
+      { c: "#8c8569", list: [[36, 42, 46, 28, 0.3], [168, 74, 52, 30, -0.4], [108, 186, 56, 32, 0.2], [228, 210, 44, 26, -0.2]] },
+      // Deep muted forest-moss patches
+      { c: "#4a5846", list: [[92, 34, 48, 26, -0.3], [218, 128, 50, 30, 0.4], [48, 152, 54, 28, -0.25], [164, 236, 48, 24, 0.15]] },
+      // Subtle dark bark accents
+      { c: "#363f34", list: [[14, 96, 34, 18, 0.5], [136, 118, 36, 20, -0.35], [202, 24, 32, 18, 0.25], [76, 224, 38, 18, -0.2]] }
+    ];
+    for (const layer of blotches) {
+      ctx.fillStyle = layer.c;
+      for (const [cx, cy, rx, ry, rot] of layer.list) {
+        // Draw wrapped across 3x3 periodic offsets so texture tiles seamlessly with zero seams!
+        for (const ox of [-size, 0, size]) {
+          for (const oy of [-size, 0, size]) {
+            ctx.save();
+            ctx.translate(cx + ox, cy + oy);
+            ctx.rotate(rot);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+      }
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
+    textures.set("toy-muted-camo", tex);
+  }
+  return textures.get("toy-muted-camo");
+}
+
+// Smooth satin painted toy-figure material with subtle dark silhouette rim contour (separates muted camo cleanly from green grass with ZERO extra draw calls!)
+export function toyMat(key, color, options = {}) {
+  if (!materials.has(key)) {
+    const rimStrength = options.rimStrength ?? 0.54;
+    const matOpts = { ...options };
+    delete matOpts.rimStrength;
+    const mat = new THREE.MeshStandardMaterial({
+      color,
+      flatShading: false,
+      roughness: 0.5,
+      metalness: 0.05,
+      ...matOpts
+    });
+    mat.customProgramCacheKey = () => `toy-rim-${rimStrength.toFixed(2)}`;
+    mat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <dithering_fragment>",
+        `
+        vec3 toyViewDir = normalize(vViewPosition);
+        vec3 toyN = normalize(normal);
+        float toyNdv = clamp(abs(dot(toyN, toyViewDir)), 0.0, 1.0);
+        // Thin crisp dark silhouette rim ONLY at grazing edges to cleanly pop muted camo off bright grass!
+        float darkRim = smoothstep(0.06, 0.28, toyNdv);
+        vec3 rimBase = mix(gl_FragColor.rgb * 0.42, gl_FragColor.rgb, mix(1.0 - ${rimStrength.toFixed(2)}, 1.0, darkRim));
+        // Soft painted satin sheen on rounded upper curves
+        float topSheen = smoothstep(0.28, 0.88, toyN.y) * smoothstep(0.55, 0.12, toyNdv) * 0.13;
+        gl_FragColor.rgb = rimBase + vec3(topSheen);
+        #include <dithering_fragment>
+        `
+      );
+    };
+    materials.set(key, mat);
+  }
+  return materials.get(key);
+}
 
 export function geometry(key, create) {
   if (!geometries.has(key)) geometries.set(key, create());
@@ -272,23 +496,24 @@ export function slowRing(group, radius) {
   return item;
 }
 
-export function teamRing(group, radius, team, tint) {
-  const matKey = "team-ring-mat-" + team;
+export function teamRing(group, radius, team, tint, slim = false) {
+  const matKey = (slim ? "team-ring-slim-mat-" : "team-ring-mat-") + team;
   if (!materials.has(matKey)) {
     materials.set(
       matKey,
       new THREE.MeshBasicMaterial({
-        color: brightenHex(tint, 0.16),
+        color: brightenHex(tint, slim ? 0.08 : 0.16),
         transparent: true,
-        opacity: 0.84,
+        opacity: slim ? 0.38 : 0.84,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -2
       })
     );
   }
+  const geoKey = slim ? "team-ring-slim-geo" : "team-ring-geo";
   const ring = new THREE.Mesh(
-    geometry("team-ring-geo", () => new THREE.RingGeometry(0.76, 1.0, 26)),
+    geometry(geoKey, () => new THREE.RingGeometry(slim ? 0.91 : 0.76, slim ? 0.99 : 1.0, 28)),
     materials.get(matKey)
   );
   ring.name = "team-ring";

@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trình Xem Model Lính 3D — Insect Battle</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; font-family: Inter, system-ui, -apple-system, sans-serif; color: #163024; background: #cde8f4; }
+    #viewer-canvas { display: block; width: 100%; height: 100%; }
+    .panel {
+      position: absolute;
+      z-index: 4;
+      background: rgba(248, 252, 247, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      border-radius: 13px;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 10px 26px rgba(18, 48, 34, 0.15);
+      padding: 9px 11px;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body.ui-hidden .panel { display: none; }
+    .ui-toggle {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 6;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      background: rgba(248, 252, 247, 0.88);
+      color: #163024;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      user-select: none;
+      box-shadow: 0 4px 12px rgba(18, 48, 34, 0.14);
+    }
+    .ui-toggle:hover { background: #ffffff; }
+    .top-left { top: 12px; left: 12px; width: 274px; display: flex; flex-direction: column; gap: 7px; }
+    .title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .title-row h1 { margin: 0; font-size: 15px; color: #123323; }
+    .back-link { font-size: 11px; font-weight: 700; color: #1d4ed8; text-decoration: none; padding: 3px 8px; border-radius: 8px; background: #eff6ff; border: 1px solid #bfdbfe; }
+    .back-link:hover { background: #dbeafe; }
+    .section-lbl { font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #4d6b59; margin-bottom: 4px; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 4px; }
+    .btn {
+      padding: 5px 8px;
+      border: 1px solid #c6d8cb;
+      border-radius: 8px;
+      background: #fff;
+      color: #214532;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn:hover { background: #e8f7ec; border-color: #2f855a; }
+    .btn.active { background: #1e6b3f; color: #fff; border-color: #165330; }
+    .btn.blue.active { background: #2563eb; border-color: #1d4ed8; }
+    .btn.red.active { background: #dc2626; border-color: #b91c1c; }
+
+    .right-panel { top: 12px; right: 12px; width: 232px; display: flex; flex-direction: column; gap: 7px; max-height: calc(100vh - 24px); overflow-y: auto; }
+    .pose-grid { display: grid; grid-template-columns: 1fr; gap: 4px; }
+    .pose-btn { text-align: left; display: flex; justify-content: space-between; align-items: center; }
+    .pose-btn small { font-weight: 600; opacity: .75; font-size: 10px; }
+
+    .scrub-row { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+    .scrub-row input[type="range"] { flex: 1; accent-color: #1e6b3f; }
+    .scrub-val { font-size: 10.5px; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
+
+    .bottom-left { bottom: 12px; left: 12px; width: 274px; display: flex; flex-direction: column; gap: 6px; }
+    .fps-box {
+      font-size: 11px;
+      line-height: 1.45;
+      background: #0f172a;
+      color: #e2e8f0;
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-variant-numeric: tabular-nums;
+    }
+    .fps-box b { color: #4ade80; }
+    .hint { font-size: 10.5px; color: #4f6c5a; line-height: 1.35; }
+  </style>
+</head>
+<body>
+  <canvas id="viewer-canvas" aria-label="Trình xem model lính 3D"></canvas>
+  <button type="button" class="ui-toggle" id="ui-toggle-btn">Ẩn bảng điều khiển (H)</button>
+
+  <section class="panel top-left">
+    <div class="title-row">
+      <h1>Duyệt Model: 4 Vai Lính</h1>
+      <a class="back-link" href="./index.html">← Sân đấu</a>
+    </div>
+
+    <div>
+      <div class="section-lbl">Vai trò hiển thị</div>
+      <div class="btn-row" id="role-btns">
+        <button type="button" class="btn active" data-role="soldier_rifle">Cơ Động</button>
+        <button type="button" class="btn" data-role="soldier_scout">Trinh Sát</button>
+        <button type="button" class="btn" data-role="soldier_support">Yểm Trợ</button>
+        <button type="button" class="btn" data-role="soldier_medic">Quân Y (MP7)</button>
+        <button type="button" class="btn" data-role="all4">Cả 4 vai</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-lbl">Phe hiển thị</div>
+      <div class="btn-row" id="team-btns">
+        <button type="button" class="btn blue active" data-team="blue">Phe Xanh</button>
+        <button type="button" class="btn red" data-team="red">Phe Đỏ</button>
+        <button type="button" class="btn" data-team="both">Xanh &amp; Đỏ</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-lbl">Nền &amp; Ánh sáng kiểm tra</div>
+      <div class="btn-row" id="bg-btns">
+        <button type="button" class="btn active" data-bg="grass">Cỏ sân đấu</button>
+        <button type="button" class="btn" data-bg="rock">Bãi đá</button>
+        <button type="button" class="btn" data-bg="studio">Studio sáng</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-lbl">Góc camera nhanh</div>
+      <div class="btn-row" id="cam-btns">
+        <button type="button" class="btn active" data-cam="hero">3/4 Toàn thân</button>
+        <button type="button" class="btn" data-cam="face">Cận mặt &amp; mũ</button>
+        <button type="button" class="btn" data-cam="hands">Cận 2 tay nắm súng</button>
+        <button type="button" class="btn" data-cam="joints">Cận khuỷu &amp; gối</button>
+        <button type="button" class="btn" data-cam="back">Mặt sau / Ba lô</button>
+        <button type="button" class="btn" data-cam="wide">Góc toàn sân (74m)</button>
+      </div>
+    </div>
+
+    <div class="hint">Kéo chuột trái để xoay 360° · Cuộn để zoom cận chi tiết · Kéo chuột phải để dịch góc nhìn.</div>
+  </section>
+
+  <section class="panel bottom-left">
+    <div class="title-row">
+      <div class="section-lbl" style="margin:0">Hiệu năng &amp; Dùng chung GPU</div>
+      <button type="button" class="btn" id="fps40-btn">Đo FPS 40 lính</button>
+    </div>
+    <div class="fps-box" id="fps-stats">Sẵn sàng · Nhấn "Đo FPS 40 lính" để kiểm tra với 40 Lính Cơ Động đang chạy hoạt ảnh.</div>
+  </section>
+
+  <aside class="panel right-panel">
+    <div class="section-lbl">Tư thế kiểm tra (26 tư thế · Sông suối &amp; TCCC)</div>
+    <div class="pose-grid" id="pose-btns">
+      <button type="button" class="btn pose-btn active" data-pose="idle"><span>1. Đứng sẵn sàng</span><small>Low-Ready</small></button>
+      <button type="button" class="btn pose-btn" data-pose="highready"><span>2. Nâng nòng an toàn</span><small>High-Ready</small></button>
+      <button type="button" class="btn pose-btn" data-pose="run"><span>3. Tuần tra hình nêm</span><small>Patrol Walk</small></button>
+      <button type="button" class="btn pose-btn" data-pose="glide"><span>4. Vừa đi vừa ngắm bắn</span><small>Combat Glide</small></button>
+      <button type="button" class="btn pose-btn" data-pose="rush"><span>5. Chạy nước rút 3–5s</span><small>IMT Rush</small></button>
+      <button type="button" class="btn pose-btn" data-pose="highcrawl"><span>6. Bò cao xuyên cỏ</span><small>High Crawl</small></button>
+      <button type="button" class="btn pose-btn" data-pose="lowcrawl"><span>7. Bò thấp tránh đạn</span><small>Low Crawl</small></button>
+      <button type="button" class="btn pose-btn" data-pose="aim"><span>8. Đứng ngắm áp má</span><small>TC 3-22.9</small></button>
+      <button type="button" class="btn pose-btn" data-pose="kneel"><span>9. Quỳ ngắm tựa gối</span><small>Kneeling</small></button>
+      <button type="button" class="btn pose-btn" data-pose="pie"><span>10. Nghiêng thân ló bắn</span><small>Slicing Pie</small></button>
+      <button type="button" class="btn pose-btn" data-pose="search"><span>11. Quét 120° sau bắn</span><small>Search&amp;Assess</small></button>
+      <button type="button" class="btn pose-btn" data-pose="signals"><span>12. Tín hiệu tay 5 kiểu</span><small>TC 3-21.60</small></button>
+      <button type="button" class="btn pose-btn" data-pose="halt360"><span>13. Dừng cảnh giới 360°</span><small>SLLS Kneel</small></button>
+      <button type="button" class="btn pose-btn" data-pose="reload"><span>14. Nạp đạn Workspace</span><small>Reload</small></button>
+      <button type="button" class="btn pose-btn" data-pose="grenade"><span>15. Ném lựu đạn</span><small>Overhand</small></button>
+      <button type="button" class="btn pose-btn" data-pose="evade"><span>16. Nhào né đòn</span><small>Combat Dive</small></button>
+      <button type="button" class="btn pose-btn" data-pose="stagger"><span>17. Trúng đòn choáng</span><small>Stagger</small></button>
+      <button type="button" class="btn pose-btn" data-pose="knockdown"><span>18. Bị hất ngã &amp; đứng dậy</span><small>Get-Up</small></button>
+      <button type="button" class="btn pose-btn" data-pose="celebrate"><span>19. Ăn mừng thắng</span><small>Victory</small></button>
+      <button type="button" class="btn pose-btn" data-pose="tccc"><span>20. Quân Y băng bó TCCC</span><small>68W Care</small></button>
+      <button type="button" class="btn pose-btn" data-pose="limp"><span>21. Gãy chân (Khập khiễng)</span><small>Fracture</small></button>
+      <button type="button" class="btn pose-btn" data-pose="severed_arm"><span>22. Đứt tay + Garô bắn 1 tay</span><small>CAT TQ</small></button>
+      <button type="button" class="btn pose-btn" data-pose="severed_leg"><span>23. Đứt chân + Garô ngồi bắn</span><small>Seated</small></button>
+      <button type="button" class="btn pose-btn" data-pose="water_wade"><span>24. Lội nước sâu (High Port)</span><small>Riverine</small></button>
+      <button type="button" class="btn pose-btn" data-pose="water_submerge"><span>25. Ngụp phục kích mặt nước</span><small>Crocodile</small></button>
+      <button type="button" class="btn pose-btn" data-pose="water_popup"><span>26. Trồi dậy phục kích hồ</span><small>Pop-Up</small></button>
+    </div>
+
+    <div>
+      <div class="section-lbl">Điều khiển hoạt ảnh</div>
+      <div class="btn-row">
+        <button type="button" class="btn active" id="play-pause-btn">Đang chạy (Space)</button>
+        <button type="button" class="btn" id="auto-rotate-btn">Tự xoay: Tắt</button>
+      </div>
+      <div class="scrub-row">
+        <input id="phase-scrub" type="range" min="0" max="100" value="0" aria-label="Tiến độ động tác">
+        <span id="phase-val" class="scrub-val">0%</span>
+      </div>
+    </div>
+  </aside>
+
+  <script type="module" src="./src/viewer.js"></script>
+</body>
+</html>

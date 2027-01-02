@@ -94,9 +94,9 @@ export function populateArenaFeatures({
     sunDirection
   });
 
-  // 1b. Map-specific special surface landmarks (rotten-log bridge bark ribs & tall-grass hideout patches)
+  // 1b. Map-specific special surface landmarks (rotten-log bridge bark ribs & towering interactive elephant grass!)
   const mapId = getActiveMapId();
-  buildMapSpecialDecor({ mapId, envGroup, arena, trackGeo, trackMat, trackTex });
+  const specialDecor = buildMapSpecialDecor({ mapId, envGroup, arena, trackGeo, trackMat, trackTex });
 
   // 2. Build blocking boulders, fallen logs & themed map obstacles inside the arena
   TERRAIN_OBSTACLES.forEach((obs, idx) => {
@@ -259,5 +259,8 @@ export function populateArenaFeatures({
     }
   }
 
-  return waterBridge;
+  return {
+    ...waterBridge,
+    updateElephantGrass: specialDecor?.updateElephantGrass || (() => {})
+  };
 }

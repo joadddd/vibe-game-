@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-export const MAX_EFFECTS = 460;
+export const MAX_EFFECTS = 560;
 
 // Smooth teardrop water-droplet geometry (+Y rounded nose, -Y tapered trailing tail)
 function createWaterDropGeometry() {

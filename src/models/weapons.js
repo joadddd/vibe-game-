@@ -1,18 +1,17 @@
 import * as THREE from "three";
 import { geometry, flatMat, mesh } from "./shared.js";
 
-// High-Readability Low-Poly PBR 3D Firearms & Launchers!
-// Heroically scaled & distinctly shaped so each weapon reads unmistakably BOTH at wide 88x52 camera AND close-up:
-//   - Scout   (MK12 Recon DMR)    : Extra-long sniper silhouette, oversized glowing-cyan LPVO optic, bright desert-tan suppressor + toggleable cyan laser sight
-//   - Rifle   (M4A1 Compact)      : Punchy mid-length carbine, bright sand-FDE RIS II quad-rail, chunky EOTech holo sight, curved tan PMAG
-//   - Support (M249 SAW LMG)      : Massive wide heavy machine gun, oversized olive/gold 200-rd drum, thick gleaming brass belt, folding steel bipod
-//   - Medic   (H&K M320 Launcher) : Short ultra-chunky wide-bore 40mm launcher w/ glowing cyan foam barrel collar & swing-out breech!
+// High-Readability Low-Poly PBR 3D Firearms & Launchers (Exact Original Designs, Uniformly -15% Smaller!)
+//   - Scout   (MK12 Recon DMR)    : Long precision DMR, glowing-cyan LPVO optic, desert-tan suppressor + cyan laser
+//   - Rifle   (M4A1 Compact)      : Mid-length carbine, sand-FDE RIS II quad-rail, EOTech holo sight, curved tan PMAG
+//   - Support (M249 SAW LMG)      : Heavy squad machine gun, olive/gold 200-rd drum, gleaming brass belt, folding bipod
+//   - Medic   (H&K MP7A1 Compact SMG/PDW): Compact small submachine gun, collapsible stock, micro red-dot, 32-rd stick mag
 
 const WEAPON_HERO_SCALE = Object.freeze({
-  scout: [1.3, 1.32, 1.48],   // Extra-long slender precision sniper silhouette!
-  rifle: [1.38, 1.38, 1.28],  // Compact punchy assault carbine!
-  support: [1.5, 1.48, 1.44], // Massive thick heavy squad machine gun!
-  medic: [1.54, 1.5, 1.28]    // Chunky short wide-bore 40mm foam launcher!
+  scout: [1.105, 1.122, 1.258],   // Original [1.30, 1.32, 1.48] x 0.85
+  rifle: [1.173, 1.173, 1.088],   // Original [1.38, 1.38, 1.28] x 0.85
+  support: [1.275, 1.258, 1.224], // Original [1.50, 1.48, 1.44] x 0.85
+  medic: [1.04, 1.04, 0.94]       // Sleek compact small SMG / PDW for 68W Combat Medic
 });
 
 export function buildRealisticWeapon(role, accentMat, hitFlashMeshes) {
@@ -131,7 +130,7 @@ export function buildRealisticWeapon(role, accentMat, hitFlashMeshes) {
     wg.add(magPivot);
 
     anchors.gripPoint.set(0, -0.072, -0.014);
-    anchors.foregripPoint.set(0, -0.022, 0.245);
+    anchors.foregripPoint.set(0, -0.018, 0.175);
     anchors.magwellPoint.set(0, -0.105, 0.108);
     anchors.boltCatchPoint.set(0.028, 0.016, 0.095);
   } else if (role === "scout") {
@@ -218,7 +217,7 @@ export function buildRealisticWeapon(role, accentMat, hitFlashMeshes) {
     wg.add(magPivot);
 
     anchors.gripPoint.set(0, -0.07, -0.015);
-    anchors.foregripPoint.set(0, -0.005, 0.27);
+    anchors.foregripPoint.set(0, -0.005, 0.175);
     anchors.magwellPoint.set(0, -0.095, 0.108);
     anchors.boltCatchPoint.set(0.026, 0.016, 0.095);
   } else if (role === "support") {
@@ -303,56 +302,70 @@ export function buildRealisticWeapon(role, accentMat, hitFlashMeshes) {
     wg.add(bipodPivot);
 
     anchors.gripPoint.set(0, -0.072, -0.016);
-    anchors.foregripPoint.set(0.01, -0.028, 0.275);
+    anchors.foregripPoint.set(0.01, -0.024, 0.170);
     anchors.magwellPoint.set(0.028, -0.105, 0.115);
     anchors.boltCatchPoint.set(0.024, 0.092, 0.075);
   } else {
     // =========================================================================
-    // 4. H&K M320 Heavy Wide-Bore 40mm Foam Control Launcher (Short & Chunky
-    //    Glowing Cyan Tube + White-Silver Breech + Swing-Out Canister Barrel!)
+    // 4. H&K MP7A1 Compact Submachine Gun / PDW (Realistic Small Self-Defense SMG
+    //    for 68W Combat Medic: Twin-Rod Retractable Stock, Micro Red-Dot Reflex Sight,
+    //    Short Fluted Barrel, Folding Stubby Foregrip & 32-Rd Extended Stick Mag!)
     // =========================================================================
-    for (const sy of [-0.014, 0.03]) {
-      const wire = mesh(wg, geometry("m320-wire", () => new THREE.CylinderGeometry(0.01, 0.01, 0.17, 7)), chromeSteelMat, "stock-wire", [0, sy, -0.135], hitFlashMeshes);
-      wire.rotation.x = Math.PI / 2;
+    // Twin retractable steel stock rods + slim compact rubber buttpad
+    for (const sx of [-0.02, 0.02]) {
+      const railRod = mesh(wg, geometry("mp7-rod", () => new THREE.CylinderGeometry(0.0065, 0.0065, 0.145, 7)), gunmetalMat, "mp7-stock-rod", [sx, 0.012, -0.118], hitFlashMeshes);
+      railRod.rotation.x = Math.PI / 2;
     }
-    mesh(wg, geometry("m320-pad", () => new THREE.BoxGeometry(0.052, 0.118, 0.03)), polymerMat, "m320-buttpad", [0, 0.004, -0.224], hitFlashMeshes);
+    mesh(wg, geometry("mp7-pad", () => new THREE.BoxGeometry(0.044, 0.096, 0.022)), polymerMat, "mp7-buttpad", [0, -0.004, -0.194], hitFlashMeshes);
 
-    mesh(wg, geometry("m320-breech", () => new THREE.BoxGeometry(0.078, 0.09, 0.125)), chromeSteelMat, "m320-receiver", [0, 0.02, 0.008], hitFlashMeshes);
-    const grip = mesh(wg, geometry("m320-grip", () => new THREE.BoxGeometry(0.036, 0.102, 0.046)), polymerMat, "pistol-grip", [0, -0.066, -0.014], hitFlashMeshes);
-    grip.rotation.x = 0.22;
-    mesh(wg, geometry("m320-sight", () => new THREE.BoxGeometry(0.018, 0.078, 0.04)), gunmetalMat, "ladder-sight", [0.048, 0.072, 0.042], hitFlashMeshes);
+    // Compact Polymer-Steel MP7 PDW Receiver + Full Top Picatinny Rail
+    mesh(wg, geometry("mp7-rec", () => new THREE.BoxGeometry(0.046, 0.068, 0.245)), receiverMat, "mp7-receiver", [0, 0.018, 0.065], hitFlashMeshes);
+    mesh(wg, geometry("mp7-rec-side", () => new THREE.BoxGeometry(0.052, 0.028, 0.165)), polymerMat, "mp7-shroud", [0, 0.002, 0.088], hitFlashMeshes);
+    mesh(wg, geometry("mp7-rail", () => new THREE.BoxGeometry(0.022, 0.01, 0.235)), gunmetalMat, "mp7-top-rail", [0, 0.056, 0.068], hitFlashMeshes);
+    addPicatinnyTeeth(wg, 0.062, -0.04, 0.175, 7, 0.024);
 
-    // WIDE-BORE SIDE-SWING 40MM BARREL ASSEMBLY w/ Bright Glowing Cyan Jacket!
-    barrelSwingPivot = new THREE.Group();
-    barrelSwingPivot.name = "m320-barrel-swing";
-    barrelSwingPivot.position.set(0.042, 0.026, 0.245);
+    // Crisp Micro Red-Dot Reflex Optic (Aimpoint T2 / Micro style) + Flip-up Irons
+    mesh(wg, geometry("mp7-opt-m", () => new THREE.BoxGeometry(0.026, 0.018, 0.046)), polymerMat, "mp7-optic-mount", [0, 0.069, 0.048], hitFlashMeshes);
+    const optTube = mesh(wg, geometry("mp7-opt-t", () => new THREE.CylinderGeometry(0.016, 0.016, 0.052, 10)), receiverMat, "mp7-optic-tube", [0, 0.088, 0.048], hitFlashMeshes);
+    optTube.rotation.x = Math.PI / 2;
+    const optLens = mesh(wg, geometry("mp7-opt-l", () => new THREE.CylinderGeometry(0.012, 0.012, 0.01, 10)), lensRedMat, "mp7-optic-lens", [0, 0.088, 0.072], hitFlashMeshes);
+    optLens.rotation.x = Math.PI / 2;
+    mesh(wg, geometry("mp7-fs", () => new THREE.BoxGeometry(0.016, 0.022, 0.016)), gunmetalMat, "mp7-front-sight", [0, 0.068, 0.175], hitFlashMeshes);
 
-    const tube = mesh(barrelSwingPivot, geometry("m320-tube", () => new THREE.CylinderGeometry(0.045, 0.047, 0.285, 14)), gunmetalMat, "m320-barrel", [-0.042, 0, -0.045], hitFlashMeshes);
-    tube.rotation.x = Math.PI / 2;
-    // Wide flared launcher muzzle rim
-    mesh(barrelSwingPivot, geometry("m320-crown", () => new THREE.CylinderGeometry(0.054, 0.048, 0.034, 14)), receiverMat, "m320-crown", [-0.042, 0, 0.098], hitFlashMeshes).rotation.x = Math.PI / 2;
-    // Prominent Glowing Cyan Pressurized Foam Barrel Collar (reads immediately as Control Launcher!)
-    const jacket = mesh(barrelSwingPivot, geometry("m320-jack", () => new THREE.CylinderGeometry(0.052, 0.052, 0.115, 14)), foamCyanMat, "foam-ring", [-0.042, 0, 0.008], hitFlashMeshes);
-    jacket.rotation.x = Math.PI / 2;
-    mesh(barrelSwingPivot, geometry("m320-fore", () => new THREE.BoxGeometry(0.06, 0.036, 0.165)), polymerMat, "m320-forend", [-0.042, -0.05, -0.055], hitFlashMeshes);
-    const fg = mesh(barrelSwingPivot, geometry("m320-fg", () => new THREE.CylinderGeometry(0.018, 0.016, 0.082, 8)), polymerMat, "m320-fgrip", [-0.042, -0.088, -0.02], hitFlashMeshes);
-    fg.rotation.x = -0.1;
+    // Rear T-Handle Charging Latch & Working Side Bolt Carrier
+    boltMesh = mesh(wg, geometry("mp7-bolt", () => new THREE.BoxGeometry(0.01, 0.018, 0.046)), chromeSteelMat, "mp7-bolt", [-0.024, 0.028, 0.055], hitFlashMeshes);
+    boltMesh.userData.restZ = 0.055;
+    boltMesh.userData.openZ = 0.015;
+    ejectionPort.position.set(-0.028, 0.028, 0.052);
 
-    canisterMesh = new THREE.Group();
-    canisterMesh.name = "foam-canister";
-    canisterMesh.position.set(-0.042, 0, -0.155);
-    mesh(canisterMesh, geometry("m320-can-b", () => new THREE.CylinderGeometry(0.034, 0.035, 0.054, 10)), chromeSteelMat, "can-base", [0, 0, -0.018], hitFlashMeshes).rotation.x = Math.PI / 2;
-    mesh(canisterMesh, geometry("m320-can-n", () => new THREE.SphereGeometry(0.034, 10, 8)), foamCyanMat, "can-nose", [0, 0, 0.018], hitFlashMeshes);
-    barrelSwingPivot.add(canisterMesh);
-    wg.add(barrelSwingPivot);
+    // Compact Barrel + Short 4-Prong Flash Hider
+    const smgBar = mesh(wg, geometry("mp7-bar", () => new THREE.CylinderGeometry(0.011, 0.012, 0.095, 10)), gunmetalMat, "mp7-barrel", [0, 0.02, 0.222], hitFlashMeshes);
+    smgBar.rotation.x = Math.PI / 2;
+    const smgFh = mesh(wg, geometry("mp7-fh", () => new THREE.CylinderGeometry(0.0145, 0.013, 0.036, 8)), receiverMat, "mp7-flashhider", [0, 0.02, 0.278], hitFlashMeshes);
+    smgFh.rotation.x = Math.PI / 2;
 
-    muzzleMarker.position.set(0, 0.026, 0.365);
-    ejectionPort.position.set(-0.048, 0.026, 0.06);
+    // Ergonomic Pistol Grip + Folding Stubby Vertical Foregrip (signature MP7 silhouette!)
+    const grip = mesh(wg, geometry("mp7-grip", () => new THREE.BoxGeometry(0.032, 0.096, 0.044)), polymerMat, "mp7-pistol-grip", [0, -0.056, 0.018], hitFlashMeshes);
+    grip.rotation.x = 0.14;
+    mesh(wg, geometry("mp7-tguard", () => new THREE.BoxGeometry(0.014, 0.028, 0.052)), polymerMat, "mp7-triggerguard", [0, -0.028, 0.068], hitFlashMeshes);
+    const vfg = mesh(wg, geometry("mp7-vfg", () => new THREE.CylinderGeometry(0.0135, 0.015, 0.088, 8)), polymerMat, "mp7-foregrip", [0, -0.054, 0.156], hitFlashMeshes);
+    vfg.rotation.x = -0.08;
 
-    anchors.gripPoint.set(0, -0.068, -0.014);
-    anchors.foregripPoint.set(0, -0.072, 0.22);
-    anchors.magwellPoint.set(0.062, 0.015, 0.085);
-    anchors.boltCatchPoint.set(0.048, 0.026, 0.16);
+    // Extended 32-Round Slim SMG Stick Magazine seated through pistol grip!
+    magPivot = new THREE.Group();
+    magPivot.name = "weapon-mag-pivot";
+    magPivot.position.set(0, -0.092, 0.026);
+    const smgMag = mesh(magPivot, geometry("mp7-mag", () => new THREE.BoxGeometry(0.022, 0.118, 0.032)), gunmetalMat, "mp7-stick-mag", [0, -0.052, 0.008], hitFlashMeshes);
+    smgMag.rotation.x = 0.14;
+    mesh(magPivot, geometry("mp7-mag-pad", () => new THREE.BoxGeometry(0.026, 0.014, 0.036)), polymerMat, "mp7-mag-pad", [0, -0.11, 0.016], hitFlashMeshes).rotation.x = 0.14;
+    wg.add(magPivot);
+
+    muzzleMarker.position.set(0, 0.02, 0.30);
+
+    anchors.gripPoint.set(0, -0.062, 0.016);
+    anchors.foregripPoint.set(0, -0.054, 0.156);
+    anchors.magwellPoint.set(0, -0.11, 0.032);
+    anchors.boltCatchPoint.set(0.026, 0.028, 0.055);
   }
 
   wg.add(muzzleMarker, ejectionPort);

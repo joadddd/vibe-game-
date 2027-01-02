@@ -16,6 +16,7 @@ import {
   getActiveMapId,
   getTerrainHeight,
   getWaterInfo,
+  getInitialWaterSpawnY,
   getSurfaceEffect,
   isPlacementBlocked
 } from "./terrain.js";
@@ -23,8 +24,8 @@ import {
 const canvas = document.querySelector("#arena");
 if (!(canvas instanceof HTMLCanvasElement)) throw new Error("Canvas #arena is required.");
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(42, 1, 0.2, 480);
-camera.position.set(0, 31, 74);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.2, 650);
+camera.position.set(0, 42, 98);
 camera.lookAt(0, 0.5, 0);
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -44,7 +45,7 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.075;
 controls.maxPolarAngle = Math.PI / 2 - 0.08;
 controls.minDistance = 8;
-controls.maxDistance = 152;
+controls.maxDistance = 210;
 controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
 controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
 controls.mouseButtons.RIGHT = null;
@@ -248,8 +249,16 @@ function describeUnitStatus(u) {
     const extraRes =
       u.definition.soldierRole === "medic" ? ` · Hồi ${u.sq.healCharges}/${u.sq.maxHealCharges}` :
       u.definition.soldierRole === "rifle" ? ` · Lựu đạn ${u.sq.grenades}/1` : "";
+    const traumaParts = [];
+    if (u.sq.severedLeg) traumaParts.push(u.sq.isBleeding ? "ĐỨT CHÂN (CHẢY MÁU!)" : "ĐỨT CHÂN (Đã garô)");
+    if (u.sq.severedArm) traumaParts.push(u.sq.isBleeding ? "ĐỨT TAY (CHẢY MÁU!)" : "ĐỨT TAY (Đã garô)");
+    if (u.sq.fractureLeg) traumaParts.push("GÃY CHÂN (-48% tốc độ)");
+    if (u.sq.fractureArm) traumaParts.push("GÃY TAY (-20% CX)");
+    if (u.sq.treatedLegSplint && !u.sq.fractureLeg && !u.sq.severedLeg) traumaParts.push("Đã nẹp chân");
+    if (u.sq.treatedArmSplint && !u.sq.fractureArm && !u.sq.severedArm) traumaParts.push("Đã nẹp tay");
+    const traumaTag = traumaParts.length ? ` · [${traumaParts.join(", ")}]` : "";
     const moraleTag = u.sq.moralePenaltyTimer > 0 ? " · Tinh thần -10% ROF" : "";
-    const ammoTag = ` · Đạn ${u.sq.ammo}/${u.sq.maxAmmo}${extraRes}${moraleTag}`;
+    const ammoTag = ` · Đạn ${u.sq.ammo}/${u.sq.maxAmmo}${extraRes}${traumaTag}${moraleTag}`;
     if (u.flipAir || u.flipRecoverAir) return "Bị hất văng ngửa trên không!" + ammoTag;
     if (u.flipTimer > 0) {
       const fp = 1 - u.flipTimer / Math.max(0.4, u.flipDuration || 1.85);
@@ -263,25 +272,41 @@ function describeUnitStatus(u) {
     if (st === "celebrate") return "Đang ăn mừng chiến thắng!";
     if (st === "grenade_throw") return "Đang ném lựu đạn vào cụm địch!" + ammoTag;
     if (st === "wounded_retreat") return "Dưới 30% HP — đang lùi về phía Hỗ Trợ!" + ammoTag;
-    if (st === "retreat_bound") return "Đang lùi luân phiên giữ khoảng cách an toàn!" + ammoTag;
+    if (st === "center_peel") return "Rút lui cuốn chiếu (Center Peel) xuyên qua đội hình!" + ammoTag;
+    if (st === "retreat_bound") return "Đang lùi luân phiên (Combat Glide) giữ khoảng cách!" + ammoTag;
+    if (st === "rush_bound") return "Chạy nước rút 3–5 giây (IMT Rush) chiếm vị trí!" + ammoTag;
+    if (st === "high_crawl") return "Bò cao (IMT High Crawl · -30% DMG) xuyên cỏ cao!" + ammoTag;
+    if (st === "low_crawl") return "Bò thấp (IMT Low Crawl · -30% DMG) tránh hỏa lực!" + ammoTag;
+    if (st === "drop_roll") return "Đổ người lăn gọn sau vật chắn!" + ammoTag;
+    if (st === "search_assess") return "Quét & đánh giá khu vực (Search & Assess)!" + ammoTag;
+    if (st === "security_halt") return "Dừng cảnh giới 360° (SLLS)!" + ammoTag;
     if (st === "investigate") return "Mất tầm nhìn — tiến tới vị trí cuối cùng thấy địch!" + ammoTag;
-    if (st === "retreat_panic") return "Đang vừa lùi vừa bắn cầm cự!" + ammoTag;
+    if (st === "retreat_panic") return "Đang vừa lùi (Combat Glide) vừa bắn cầm cự!" + ammoTag;
     if (st === "reload") {
       if (u.definition.soldierRole === "support") return "Đang mở nắp M249 thay dây đạn!";
-      if (u.definition.soldierRole === "medic") return "Đang mở nòng ngang nạp bọt M320!";
-      return "Đang nạp đạn (thay băng & đập khóa nòng)!";
+      if (u.definition.soldierRole === "medic") return "Đang thay băng tiểu liên MP7!";
+      return u.sq.isTacticalReload
+        ? "Thay băng chiến thuật (cất băng thừa vào túi xả)!"
+        : "Nạp đạn khẩn cấp (Workspace Reload & đập khóa nòng)!";
     }
+    if (st === "tccc_treat") return "Quân Y đang quỳ áp sát garô cầm máu / nẹp xương TCCC!" + ammoTag;
+    if (st === "seated_fire") return "Bị đứt chân — đang ngồi tại chỗ bắn tự vệ!" + ammoTag;
+    if (st === "downed_crawl") return "Bị đứt chân — đang trườn chậm về phía Quân Y / góc bắn!" + ammoTag;
+    if (st === "water_submerge") return "Ngụp phục kích dưới hồ sâu (Crocodile Stalk — tàng hình tầm xa)!" + ammoTag;
+    if (st === "water_popup") return "TRỒI DẬY PHỤC KÍCH TỪ HỒ NƯỚC (+30% tốc bắn & sát thương)!" + ammoTag;
+    if (st === "water_wade") return "Lội nước sâu kiểu đặc nhiệm (High Port giữ súng khô ráo)" + ammoTag;
+    if (st === "grass_stalk") return "Đang ẩn mình trong bãi cỏ voi cao (sẵn sàng phục kích +25% DMG)!" + ammoTag;
     if (st === "check_ally") return "Đang quay nhìn kiểm tra đồng đội!" + ammoTag;
-    if (st === "alert") return "Phát hiện mục tiêu — đang ra hiệu!" + ammoTag;
+    if (st === "alert") return "Phát hiện mục tiêu — báo cáo 3D & tín hiệu tay TC 3-21.60!" + ammoTag;
     if (st === "evade") return "Đang nhào lộn né đòn báo trước!" + ammoTag;
-    if (st === "heal_prep") return "Đang giơ túi cứu thương chuẩn bị hồi máu!" + ammoTag;
-    if (st === "support_heal") return "Đang di chuyển tới hồi máu / gỡ khống chế đồng đội" + ammoTag;
+    if (st === "heal_prep") return "Đang mở túi sơ cứu IFAK!" + ammoTag;
+    if (st === "support_heal") return "Quân Y đang chạy áp sát tới đồng đội bị thương!" + ammoTag;
     if (st === "mark_prep") return "Đang bật tia laser ngắm đánh dấu mục tiêu!" + ammoTag;
     if (st === "bipod_plant") return "Đang hạ chân chống M249 giữ vị trí!" + ammoTag;
     if (st === "cover_scan") return "Vật chắn lộ góc — đang quan sát tìm chỗ nấp mới" + ammoTag;
     if (st === "cover_look") return "Đang nhìn xác định vật chắn để chạy tới" + ammoTag;
-    if (st === "cover_move") return "Đang di chuyển chiến thuật tới vật chắn" + ammoTag;
-    if (st === "cover_fire") return "Đang quỳ nấp vật chắn (-35% DMG) & bắn" + ammoTag;
+    if (st === "cover_move") return (u.sq.highReadyClose ? "Nâng nòng an toàn (High Ready) · " : "") + "Đang di chuyển chiến thuật tới vật chắn" + ammoTag;
+    if (st === "cover_fire") return "Tì ốp lót tay ló bắn (Slicing the Pie · +10% CX · -35% DMG)" + ammoTag;
     if (st === "overwatch_hold") return "Đang giữ mục tiêu yểm trợ đồng đội đổi vị trí" + ammoTag;
     if (st === "regroup") return "Nhịp nghỉ ngắn — kiểm tra đồng đội & đổi mục tiêu" + ammoTag;
     if (st === "counter") return "Đang phối hợp phản công" + ammoTag;
@@ -294,6 +319,8 @@ function describeUnitStatus(u) {
   if (u.grappledBy) return "Bị Bọ Kẹp kìm chặt";
   if (u.flipTimer > 0 || u.flipAir) return "Bị hất lật ngửa";
   if (u.rootTimer > 0) return "Bị trói tơ";
+  if (u.ambushBonusTimer > 0) return "Đang tập kích bất ngờ từ bụi cỏ voi (+25% DMG)!";
+  if (u.isConcealedGrass) return "Đang rình rập ẩn mình trong bãi cỏ voi cao!";
   if (u.isSwimming) return "Đang bơi xuyên hồ";
   const w = getWaterInfo(u.group.position.x, u.group.position.z);
   const surf = getSurfaceEffect(u.group.position.x, u.group.position.z);
@@ -432,7 +459,7 @@ function updateSquadDebugHud() {
   const dirs = state.combat.getStats().directors;
   const fmt = (label, d) =>
     d && d.aliveCount > 0
-      ? `${label}: [${d.stageVi}] · ${d.formationVi} · ${d.postureVi} (x${d.forceRatio})`
+      ? `${label}: [${d.stageVi}] · ${d.formationVi} · ${d.moveTechVi || ""} · ${d.postureVi} (x${d.forceRatio})`
       : "";
   if (debugBlueRow) debugBlueRow.textContent = fmt("Tiểu đội Xanh", dirs?.blue);
   if (debugRedRow) debugRedRow.textContent = fmt("Tiểu đội Đỏ", dirs?.red);
@@ -605,9 +632,7 @@ function place(point) {
     return;
   }
   const model = createInsectModel(state.selectedUnit, state.selectedTeam);
-  const gy = getTerrainHeight(point.x, point.z);
-  const w = getWaterInfo(point.x, point.z);
-  const placeY = w.isDeep ? Math.max(gy, WATER_LEVEL - 0.16) : gy;
+  const placeY = getInitialWaterSpawnY(state.selectedUnit, point.x, point.z);
   model.group.position.set(point.x, placeY, point.z);
   model.group.rotation.y = state.selectedTeam === "blue" ? Math.PI / 2 : -Math.PI / 2;
   scene.add(model.group);
@@ -662,9 +687,8 @@ function loadPreset(presetId) {
     if (!def) continue;
     const pos = findSafeSpawnCoords(item.x, item.z, def.radius, item.team);
     const model = createInsectModel(item.id, item.team);
-    const gy = getTerrainHeight(pos.x, pos.z);
-    const w = getWaterInfo(pos.x, pos.z);
-    model.group.position.set(pos.x, w.isDeep ? Math.max(gy, WATER_LEVEL - 0.16) : gy, pos.z);
+    const placeY = getInitialWaterSpawnY(item.id, pos.x, pos.z);
+    model.group.position.set(pos.x, placeY, pos.z);
     model.group.rotation.y = item.team === "blue" ? Math.PI / 2 : -Math.PI / 2;
     scene.add(model.group);
     state.formation.push({ id: item.id, team: item.team, x: pos.x, z: pos.z, model, group: model.group });
@@ -697,7 +721,7 @@ canvas.addEventListener("pointermove", (e) => {
   if (state.mode === "SETUP") {
     const gy = getTerrainHeight(p.x, p.z);
     const w = getWaterInfo(p.x, p.z);
-    const py = w.isDeep ? Math.max(gy, WATER_LEVEL - 0.08) : gy;
+    const py = getInitialWaterSpawnY(state.selectedUnit, p.x, p.z);
     ghost.position.set(p.x, py, p.z);
     ghostRingGroup.position.set(p.x, w.inWater ? WATER_LEVEL + 0.015 : gy, p.z);
     setGhostVisible(!hovered);
@@ -795,9 +819,8 @@ function reset() {
   if (camCtrl.getMode() === "follow") camCtrl.setMode("overview");
   state.formation = state.formation.map((entry) => {
     const model = createInsectModel(entry.id, entry.team);
-    const gy = getTerrainHeight(entry.x, entry.z);
-    const w = getWaterInfo(entry.x, entry.z);
-    model.group.position.set(entry.x, w.isDeep ? Math.max(gy, WATER_LEVEL - 0.16) : gy, entry.z);
+    const placeY = getInitialWaterSpawnY(entry.id, entry.x, entry.z);
+    model.group.position.set(entry.x, placeY, entry.z);
     model.group.rotation.y = entry.team === "blue" ? Math.PI / 2 : -Math.PI / 2;
     scene.add(model.group);
     return { ...entry, model, group: model.group };
@@ -949,7 +972,7 @@ if (autoTacticsBtn) {
 }
 
 function setSpeed(val) {
-  state.timeScale = Number(val) || 1;
+  state.timeScale = Math.min(1, Math.max(0.1, Number(val) || 1));
   audio.setTimeScale(state.timeScale);
   if (state.combat) state.combat.setTimeScale(state.timeScale);
   for (const b of document.querySelectorAll("[data-speed]")) {

@@ -1,4 +1,4 @@
-export const ARENA = Object.freeze({ width: 88, depth: 52, halfWidth: 44, halfDepth: 26, midlineBuffer: 0.9, edgePadding: 1.2, maxUnits: 420 });
+export const ARENA = Object.freeze({ width: 120, depth: 72, halfWidth: 60, halfDepth: 36, midlineBuffer: 1.0, edgePadding: 1.4, maxUnits: 420 });
 export const TEAM_COLORS = Object.freeze({ blue: 0x2563eb, red: 0xdc2626 });
 export const DEFAULT_BUDGET = 1800;
 
@@ -92,31 +92,31 @@ export const UNITS = Object.freeze({
   ),
   // === TINY TOY SOLDIERS (4 Tactical Squad Roles!) ===
   soldier_scout: unit(
-    "soldier_scout", "Lính Trinh Sát", "Trinh Sát", 75, 105, 10.5, 2.15, 14.0, 6.3,
-    1.4, 0.48, 0.08, 0.42, 0, false, 1, 0, 0, 1.4, 0, true, true,
+    "soldier_scout", "Lính Trinh Sát", "Trinh Sát", 75, 108, 6.0, 2.85, 22.5, 6.2,
+    1.4, 0.48, 0.08, 0.42, 0, false, 1, 0, 0, 1.1, 0, true, true,
     "Trinh sát · MK12", "#0ea5e9",
-    "DMR MK12 giảm thanh (20 viên/băng) bắn bồi cực nhanh; bọc sườn, phát hiện sớm và đánh dấu +22% DMG.",
+    "DMR MK12 tầm xa (24 viên/băng) bắn nhanh, tầm nhìn siêu xa 56m; phát hiện sớm & đánh dấu +22% DMG.",
     { isHuman: true, soldierRole: "scout" }
   ),
   soldier_rifle: unit(
-    "soldier_rifle", "Lính Cơ Động", "Cơ Động", 85, 130, 19.5, 1.58, 12.0, 5.7,
-    1.6, 0.5, 0.14, 0.32, 0, false, 1, 0, 0, 1.8, 0, true, true,
+    "soldier_rifle", "Lính Cơ Động", "Cơ Động", 85, 132, 9.2, 2.25, 18.5, 5.6,
+    1.6, 0.5, 0.14, 0.32, 0, false, 1, 0, 0, 1.3, 0, true, true,
     "Cơ động · M4A1", "#2563eb",
-    "M4A1/MK18 RIS II (30 viên/băng) bắn loạt 3 viên dồn dập; bọc sườn né giáp trước, quỳ nấp đá và nạp đạn chuẩn.",
+    "M4A1/MK18 (36 viên/băng) bắn loạt 4 viên cực nhanh tầm 18.5m; tầm nhìn 42m, nấp đá & ném lựu đạn.",
     { isHuman: true, soldierRole: "rifle" }
   ),
   soldier_support: unit(
-    "soldier_support", "Lính Yểm Trợ", "Yểm Trợ", 125, 165, 21.5, 1.48, 13.6, 4.3,
-    2.4, 0.56, 0.24, 0.46, 0, false, 0.72, 1.9, 0, 2.8, 0, true, true,
+    "soldier_support", "Lính Yểm Trợ", "Yểm Trợ", 125, 168, 10.8, 2.2, 20.5, 4.3,
+    2.4, 0.56, 0.24, 0.46, 0, false, 0.72, 1.9, 0, 1.8, 0, true, true,
     "Yểm trợ · M249", "#ea580c",
-    "Trung liên M249 SAW (48 viên/hộp) xả loạt 4 viên liên thanh áp chế; bung chân chống, yểm trợ đồng đội nạp đạn.",
+    "Trung liên M249 SAW (66 viên/hộp) xả loạt 6 viên liên thanh tầm 20.5m áp chế bọ; bung chân chống yểm trợ.",
     { isHuman: true, soldierRole: "support" }
   ),
   soldier_medic: unit(
-    "soldier_medic", "Lính Hỗ Trợ", "Hỗ Trợ", 105, 120, 8.5, 1.15, 11.2, 5.3,
-    1.5, 0.5, 0.12, 0.2, 0, false, 0.45, 3.2, 0, 1.3, 0, true, true,
-    "Hỗ trợ · M320", "#10b981",
-    "M320 mở nòng ngang (4 viên bọt/lượt) bắn nhanh làm chậm bọ lao; ưu tiên cứu đồng đội bị ngã, trói tơ & hồi máu.",
+    "soldier_medic", "Quân Y Chiến Trường", "Quân Y", 105, 130, 5.0, 2.35, 13.5, 5.6,
+    1.5, 0.5, 0.12, 0.2, 0, false, 1, 0, 0, 0.9, 0, true, true,
+    "Quân Y · MP7 & TCCC", "#10b981",
+    "Tiểu liên gọn MP7 (40 viên/băng) xả loạt 5 viên cực nhanh tầm 13.5m tự vệ; áp sát quỳ garô & nẹp xương TCCC.",
     { isHuman: true, soldierRole: "medic" }
   )
 });
@@ -253,6 +253,31 @@ export const BATTLE_PRESETS = Object.freeze([
       { id: "ant", team: "red", x: 11.0, z: 4.5 },
       { id: "ant", team: "red", x: 12.5, z: 8.2 },
       { id: "acid_ant", team: "red", x: 20.5, z: -3.5 }
+    ]
+  },
+  {
+    id: "river_ambush",
+    label: "Phục Kích Hồ & Cỏ Voi",
+    budget: 1800,
+    units: [
+      // Special Forces Squad positioned inside the deep central lake & flanking elephant-grass thickets!
+      { id: "soldier_scout", team: "blue", x: -4.2, z: -12.8 },
+      { id: "soldier_rifle", team: "blue", x: -7.5, z: -10.5 },
+      { id: "soldier_support", team: "blue", x: -16.5, z: 3.5 },
+      { id: "soldier_medic", team: "blue", x: -19.2, z: -4.2 },
+      // Second fireteam in South-West lake & elephant grass
+      { id: "soldier_rifle", team: "blue", x: -24.5, z: 14.2 },
+      { id: "soldier_scout", team: "blue", x: -13.0, z: 18.0 },
+      // Predatory insects stalking inside opposing elephant grass thickets & closing toward the riverbanks!
+      { id: "mantis", team: "red", x: 16.5, z: -14.2 },
+      { id: "mantis", team: "red", x: 14.5, z: 4.5 },
+      { id: "spider", team: "red", x: 18.2, z: 11.2 },
+      { id: "centipede", team: "red", x: 11.5, z: -9.8 },
+      { id: "stag_beetle", team: "red", x: 22.0, z: -1.5 },
+      { id: "ant", team: "red", x: 15.0, z: -6.5 },
+      { id: "ant", team: "red", x: 16.5, z: -4.5 },
+      { id: "ant", team: "red", x: 15.5, z: 7.2 },
+      { id: "ant", team: "red", x: 17.0, z: 9.0 }
     ]
   }
 ]);

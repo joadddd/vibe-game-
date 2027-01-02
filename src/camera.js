@@ -7,10 +7,10 @@ import * as THREE from "three";
 //   - "closeup"  : Close mid-arena angle for inspecting skills & water physics
 // Also projects off-screen combat clusters into edge-of-screen directional indicators!
 
-const OVERVIEW_POS = new THREE.Vector3(0, 31, 74);
+const OVERVIEW_POS = new THREE.Vector3(0, 42, 98);
 const OVERVIEW_TARGET = new THREE.Vector3(0, 0.5, 0);
-const CLOSEUP_POS = new THREE.Vector3(0, 11.5, 30.5);
-const CLOSEUP_TARGET = new THREE.Vector3(0, 0.6, -2.5);
+const CLOSEUP_POS = new THREE.Vector3(0, 13.5, 36.0);
+const CLOSEUP_TARGET = new THREE.Vector3(0, 0.6, -3.5);
 
 export function createCameraController(camera, controls, { onModeChange = () => {} } = {}) {
   let mode = "overview";

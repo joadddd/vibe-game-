@@ -97,6 +97,8 @@ export function buildDetailedPuddles({
   const reedMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x58943c, flatShading: true, roughness: 0.82 }));
   const reedLeafMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6eaf47, flatShading: true, roughness: 0.8, side: THREE.DoubleSide }));
   const cattailMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x5c381f, flatShading: true, roughness: 0.88 }));
+  const rootBarkMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x583c28, flatShading: true, roughness: 0.62, metalness: 0.08 }));
+  const rootGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.14, 1.35, 6));
 
   const striderBodyMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x26262c, flatShading: true, roughness: 0.35, metalness: 0.18 }));
   const striderLegMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x3a3734, flatShading: true, roughness: 0.5 }));
@@ -427,14 +429,18 @@ export function buildDetailedPuddles({
     causticsMesh.renderOrder = 1;
     pg.add(causticsMesh);
 
-    // 3) Moss-topped stepping stones peeking slightly out of shallow water near banks
+    // 3) Moss-topped stepping stones anchored solidly into the sloping lakebed near banks
     const stones = getPuddleSteppingStones(p);
     stones.forEach((st, sIdx) => {
       const sg = new THREE.Group();
+      const bedY = getTerrainHeight(st.x, st.z);
+      const stoneTop = st.h * 0.85;
+      const stoneBottom = Math.min(-0.22, bedY - WATER_LEVEL - 0.16);
+      const pillarH = Math.max(0.36, stoneTop - stoneBottom);
       const rock = new THREE.Mesh(stepStoneGeo, sIdx % 2 === 0 ? stoneWetMat : stoneWetDarkMat);
-      rock.scale.set(st.r, st.h / 0.18, st.r * (0.86 + hash2(pIdx, sIdx, 610) * 0.24));
+      rock.scale.set(st.r, pillarH / 0.36, st.r * (0.86 + hash2(pIdx, sIdx, 610) * 0.24));
       rock.rotation.y = st.angle + sIdx * 0.7;
-      rock.position.y = -st.h * 0.15;
+      rock.position.y = (stoneTop + stoneBottom) * 0.5;
       rock.castShadow = true;
       rock.receiveShadow = true;
       sg.add(rock);
@@ -442,7 +448,7 @@ export function buildDetailedPuddles({
       // Soft moss cap tuft hugging one side of the stepping stone
       const moss = new THREE.Mesh(mossPuffGeo, sIdx % 2 === 0 ? mossCapMat : mossDarkMat);
       moss.scale.set(st.r * 0.56, 0.036, st.r * 0.44);
-      moss.position.set(st.r * 0.14, st.h * 0.82, -st.r * 0.08);
+      moss.position.set(st.r * 0.14, stoneTop, -st.r * 0.08);
       moss.receiveShadow = true;
       sg.add(moss);
 
@@ -530,41 +536,42 @@ export function buildDetailedPuddles({
       }
     });
 
-    // 7) 3 Lush Cattail Reed Clusters per expanded lake (with dragonfly perches!)
+    // 7) 6 Lush Tall Cattail Reed Clusters + Submerged Bankside Mangrove Roots per expanded lake
+    //    (gives Special Forces authentic riverine hiding spots along the shoreline!)
     const reedAngles = pIdx === 0
-      ? [-Math.PI * 0.5, Math.PI * 0.5, Math.PI * 0.08]
+      ? [-Math.PI * 0.5, Math.PI * 0.5, Math.PI * 0.08, -Math.PI * 0.88, Math.PI * 0.82, -Math.PI * 0.16]
       : pIdx === 1
-        ? [Math.PI * 0.78, -Math.PI * 0.22, Math.PI * 0.24]
-        : [Math.PI * 0.22, -Math.PI * 0.78, Math.PI * 0.76];
+        ? [Math.PI * 0.78, -Math.PI * 0.22, Math.PI * 0.24, -Math.PI * 0.65, Math.PI * 0.52, -Math.PI * 0.92]
+        : [Math.PI * 0.22, -Math.PI * 0.78, Math.PI * 0.76, -Math.PI * 0.35, Math.PI * 0.48, -Math.PI * 0.08];
     reedAngles.forEach((rAng, rIdx) => {
-      const { lx, lz } = getPuddleLocalPoint(p, rAng, 0.98);
-      const { x: wx, z: wz } = getPuddleWorldPoint(p, rAng, 0.98);
+      const { lx, lz } = getPuddleLocalPoint(p, rAng, 0.95);
+      const { x: wx, z: wz } = getPuddleWorldPoint(p, rAng, 0.95);
       const reedGroup = new THREE.Group();
-      const stalkCount = 4;
+      const stalkCount = 6;
       for (let s = 0; s < stalkCount; s++) {
-        const hScale = 0.72 + hash2(pIdx, rIdx * 7 + s, 701) * 0.52;
-        const ox = (s - 1.5) * 0.14;
-        const oz = (s % 2 === 0 ? -1 : 1) * 0.09;
+        const hScale = 1.25 + hash2(pIdx, rIdx * 7 + s, 701) * 0.95; // Tall 1.2m - 2.1m shoreline marsh reeds!
+        const ox = (s - 2.5) * 0.14;
+        const oz = (s % 2 === 0 ? -1 : 1) * 0.11;
         const stem = new THREE.Mesh(reedStemGeo, reedMat);
-        stem.scale.set(1, hScale, 1);
+        stem.scale.set(1.1, hScale, 1.1);
         stem.position.set(ox, 0.41 * hScale, oz);
-        stem.rotation.z = (s - 1.5) * 0.085;
+        stem.rotation.z = (s - 2.5) * 0.075;
         stem.castShadow = true;
         reedGroup.add(stem);
 
-        // Arching grassy reed blade
+        // Tall arching sword-shaped marsh reed blade
         const blade = new THREE.Mesh(reedBladeGeo, reedLeafMat);
         blade.position.set(ox, 0.06, oz);
-        blade.rotation.y = s * 1.4 + rAng;
-        blade.rotation.x = 0.42 + (s % 2) * 0.18;
-        blade.scale.set(0.95, 0.75 + (s % 2) * 0.3, 1);
+        blade.rotation.y = s * 1.1 + rAng;
+        blade.rotation.x = 0.38 + (s % 2) * 0.16;
+        blade.scale.set(1.15, 1.15 + (s % 3) * 0.28, 1);
         reedGroup.add(blade);
 
-        if (s === 1 || s === 2) {
+        if (s === 1 || s === 3 || s === 4) {
           const head = new THREE.Mesh(cattailGeo, cattailMat);
           const topY = 0.78 * hScale;
-          head.position.set(ox - Math.sin((s - 1.5) * 0.085) * topY, topY, oz);
-          head.rotation.z = (s - 1.5) * 0.085;
+          head.position.set(ox - Math.sin((s - 2.5) * 0.075) * topY, topY, oz);
+          head.rotation.z = (s - 2.5) * 0.075;
           head.castShadow = true;
           reedGroup.add(head);
           if (s === 1) {
@@ -572,9 +579,26 @@ export function buildDetailedPuddles({
           }
         }
       }
-      reedGroup.position.set(lx, -0.04, lz);
+      reedGroup.position.set(lx, -0.06, lz);
       pg.add(reedGroup);
-      swayProps.push({ obj: reedGroup, phase: pIdx * 1.9 + rIdx * 2.5, amp: 0.075 });
+      swayProps.push({ obj: reedGroup, phase: pIdx * 1.9 + rIdx * 2.5, amp: 0.065 });
+
+      // Submerged / bankside gnarled mangrove roots emerging from muddy shoreline on alternating reed banks!
+      if (rIdx % 2 === 0) {
+        const rootCluster = new THREE.Group();
+        for (let k = 0; k < 3; k++) {
+          const rt = new THREE.Mesh(rootGeo, rootBarkMat);
+          const ra = rAng + Math.PI + (k - 1) * 0.42;
+          rt.position.set(Math.cos(ra) * 0.45, -0.18 + k * 0.06, Math.sin(ra) * 0.45);
+          rt.rotation.set(Math.sin(ra) * 0.72, ra, -Math.cos(ra) * 0.72);
+          rt.scale.set(1.0 + (k === 1 ? 0.35 : 0), 0.9 + k * 0.18, 1.0);
+          rt.castShadow = true;
+          rt.receiveShadow = true;
+          rootCluster.add(rt);
+        }
+        rootCluster.position.set(lx, 0.0, lz);
+        pg.add(rootCluster);
+      }
 
       // Gather rich duckweed mat hugging this reed bank!
       for (let dw = 0; dw < 22; dw++) {

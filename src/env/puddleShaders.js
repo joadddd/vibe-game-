@@ -209,10 +209,10 @@ export function createPuddleWaterMaterial({ sunDirection, stones = [] }) {
     uniforms: {
       uTime: { value: 0 },
       uSunDir: { value: sunDirection.clone().normalize() },
-      uTrenchColor: { value: new THREE.Color(0x02243d) },
-      uDeepColor: { value: new THREE.Color(0x0a5e8c) },
-      uMidColor: { value: new THREE.Color(0x2ab8de) },
-      uShallowColor: { value: new THREE.Color(0x8cf0fa) },
+      uTrenchColor: { value: new THREE.Color(0x021729) },
+      uDeepColor: { value: new THREE.Color(0x064873) },
+      uMidColor: { value: new THREE.Color(0x1ca2cc) },
+      uShallowColor: { value: new THREE.Color(0x7be8f6) },
       uSkyColor: { value: new THREE.Color(0xcff0ff) },
       uCloudColor: { value: new THREE.Color(0xf8fdff) },
       uFoamColor: { value: new THREE.Color(0xf2fdff) },
@@ -442,19 +442,19 @@ export function createPuddleWaterMaterial({ sunDirection, stones = [] }) {
         vec3 V = normalize(cameraPosition - vWorldPos);
         vec3 L = normalize(uSunDir);
 
-        // 4) Dramatic 3-Tier Depth Palette:
-        //    - Shallow turquoise shore (vRadial > 0.73)
-        //    - Deep ocean-teal drop-off (vRadial in [0.47, 0.73])
-        //    - Abyssal dark midnight-teal center trench (vRadial < 0.47)!
-        float midDrop = smoothstep(0.8, 0.62, vRadial);
-        float trenchDrop = smoothstep(0.54, 0.28, vRadial);
-        vec3 shallowCol = mix(uShallowColor, uMidColor, smoothstep(0.98, 0.76, vRadial));
+        // 4) Dramatic 3-Tier Depth Palette matching steep physical basin (DEEP_WATER_D2 = 0.74, ABYSS_WATER_D2 = 0.42):
+        //    - Narrow turquoise shallow shore (vRadial > 0.86)
+        //    - Steep deep ocean-teal drop-off (vRadial in [0.65, 0.86])
+        //    - Expansive dark midnight-navy abyssal center (vRadial < 0.65)!
+        float midDrop = smoothstep(0.91, 0.75, vRadial);
+        float trenchDrop = smoothstep(0.7, 0.42, vRadial);
+        vec3 shallowCol = mix(uShallowColor, uMidColor, smoothstep(0.98, 0.85, vRadial));
         vec3 waterCol = mix(shallowCol, uDeepColor, midDrop);
         waterCol = mix(waterCol, uTrenchColor, trenchDrop);
 
-        // Subtle luminous turquoise bathymetry contour along the shallow->deep drop-off!
-        float dropContour = exp(-pow((vRadial - 0.735) * 18.0, 2.0)) * 0.14;
-        waterCol += vec3(0.32, 0.86, 0.98) * dropContour;
+        // Crisp luminous turquoise bathymetry contour marking the steep shore -> deep drop-off!
+        float dropContour = exp(-pow((vRadial - 0.855) * 20.0, 2.0)) * 0.16;
+        waterCol += vec3(0.3, 0.86, 0.98) * dropContour;
 
         // 5) Sky & soft drifting clouds reflection via Fresnel
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
@@ -495,11 +495,11 @@ export function createPuddleWaterMaterial({ sunDirection, stones = [] }) {
         waterCol = mix(waterCol, uFoamColor, totalFoam * 0.92);
         waterCol += vec3(0.86, 0.98, 1.0) * clamp(dropRingVis * 0.52 + wakeHighlight * 0.44, 0.0, 0.76);
 
-        // Alpha: crystal-clear shallow shelf -> deep ocean -> dark opaque abyss trench!
-        float shallowAlpha = mix(0.28, 0.56, smoothstep(0.98, 0.74, vRadial));
-        float midAlpha = mix(shallowAlpha, 0.85, midDrop);
-        float baseAlpha = mix(midAlpha, 0.94, trenchDrop);
-        float alpha = clamp(baseAlpha + totalFoam * 0.42 + specSharp * 0.28 + dropRingVis * 0.24 + wakeHighlight * 0.22, 0.0, 0.97) * edgeMask;
+        // Alpha: crystal-clear shallow shore -> deep ocean -> dark opaque abyssal lake!
+        float shallowAlpha = mix(0.3, 0.62, smoothstep(0.98, 0.84, vRadial));
+        float midAlpha = mix(shallowAlpha, 0.88, midDrop);
+        float baseAlpha = mix(midAlpha, 0.96, trenchDrop);
+        float alpha = clamp(baseAlpha + totalFoam * 0.42 + specSharp * 0.28 + dropRingVis * 0.24 + wakeHighlight * 0.22, 0.0, 0.98) * edgeMask;
 
         gl_FragColor = vec4(waterCol, alpha);
       }
@@ -546,9 +546,9 @@ export function createCausticsMaterial() {
         float c1 = causticLayer(vWorldXZ * 1.05, uTime);
         float c2 = causticLayer(vWorldXZ * 1.42 + vec2(3.7, -2.4), -uTime * 0.82);
         float net = clamp((c1 + c2) * 0.65, 0.0, 1.0);
-        // Vivid on shallow turquoise shelf, fading deeply into the dark central trench!
-        float edgeMask = smoothstep(0.96, 0.76, vRadial);
-        float trenchFade = mix(0.18, 1.0, smoothstep(0.32, 0.78, vRadial));
+        // Vivid on shallow turquoise shelf, fading deeply into the dark abyssal basin!
+        float edgeMask = smoothstep(0.97, 0.84, vRadial);
+        float trenchFade = mix(0.08, 1.0, smoothstep(0.46, 0.88, vRadial));
         float alpha = net * edgeMask * trenchFade * 0.44;
         if (alpha < 0.01) discard;
         gl_FragColor = vec4(uColor, alpha);

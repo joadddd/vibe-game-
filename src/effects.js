@@ -567,7 +567,14 @@ export function createProjectilesAndEffectsController(projectilesGroup, effectsG
         effect.velocity.multiplyScalar(Math.exp(-2.8 * dt));
         const s = effect.baseScale * (0.45 + 1.15 * Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.5)) * (1 - Math.max(0, t - 0.55) * 1.6);
         effect.mesh.scale.setScalar(Math.max(0.001, s));
-        effect.mesh.material.opacity = 0.9 * (1 - t * t);
+        const puffAlpha = 0.9 * (1 - t * t);
+        if (effect.mesh.material) {
+          effect.mesh.material.opacity = puffAlpha;
+        } else {
+          effect.mesh.traverse((ch) => {
+            if (ch.isMesh && ch.material) ch.material.opacity = puffAlpha;
+          });
+        }
       } else if (effect.kind === "debris") {
         effect.mesh.position.addScaledVector(effect.velocity, dt);
         effect.velocity.y -= 18 * dt;
@@ -581,8 +588,18 @@ export function createProjectilesAndEffectsController(projectilesGroup, effectsG
         effect.mesh.rotation.y += effect.spin.y * dt;
         effect.mesh.rotation.z += effect.spin.z * dt;
         if (t > 0.65) {
-          effect.mesh.material.transparent = true;
-          effect.mesh.material.opacity = Math.max(0, 1 - (t - 0.65) / 0.35);
+          const debAlpha = Math.max(0, 1 - (t - 0.65) / 0.35);
+          if (effect.mesh.material) {
+            effect.mesh.material.transparent = true;
+            effect.mesh.material.opacity = debAlpha;
+          } else {
+            effect.mesh.traverse((ch) => {
+              if (ch.isMesh && ch.material) {
+                ch.material.transparent = true;
+                ch.material.opacity = debAlpha;
+              }
+            });
+          }
         }
       } else {
         effect.mesh.position.addScaledVector(effect.velocity, dt);

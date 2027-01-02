@@ -8,7 +8,8 @@ import {
   setActiveMap,
   getActiveMapId,
   getTerrainHeight,
-  getWaterInfo
+  getWaterInfo,
+  getInitialWaterSpawnY
 } from "./terrain.js";
 
 // Build the exact 3 tactical benchmark matchups requested (40 matches per matchup = 120 total,
@@ -124,7 +125,12 @@ export function runTacticalBenchmark({
         evades: 0,
         covers: 0,
         losRepositions: 0,
-        ffHolds: 0
+        ffHolds: 0,
+        fractures: 0,
+        limbsSevered: 0,
+        tcccTreatments: 0,
+        grassAmbushes: 0,
+        waterPopups: 0
       });
     }
     return byMatchup.get(key);
@@ -142,9 +148,8 @@ export function runTacticalBenchmark({
       if (!def) continue;
       const pos = findSafeSpawnCoords(u.x, u.z, def.radius, u.team);
       const model = createInsectModel(u.id, u.team);
-      const gy = getTerrainHeight(pos.x, pos.z);
-      const w = getWaterInfo(pos.x, pos.z);
-      model.group.position.set(pos.x, w.isDeep ? Math.max(gy, WATER_LEVEL - 0.16) : gy, pos.z);
+      const placeY = getInitialWaterSpawnY(u.id, pos.x, pos.z);
+      model.group.position.set(pos.x, placeY, pos.z);
       model.group.rotation.y = u.team === "blue" ? Math.PI / 2 : -Math.PI / 2;
       tempScene.add(model.group);
       formation.push({ id: u.id, team: u.team, x: pos.x, z: pos.z, model, group: model.group });
@@ -155,7 +160,8 @@ export function runTacticalBenchmark({
       projectilesGroup: pGroup,
       effectsGroup: eGroup,
       setupFormation: formation,
-      tacticalFlags
+      tacticalFlags,
+      livePace: false
     });
     sim.setShowCallouts(false);
     sim.startBattle();
@@ -244,6 +250,11 @@ export function runTacticalBenchmark({
     b.covers += sq.covers || 0;
     b.losRepositions += sq.losRepositions || 0;
     b.ffHolds += sq.ffHolds || 0;
+    b.fractures += sq.fractures || 0;
+    b.limbsSevered += sq.limbsSevered || 0;
+    b.tcccTreatments += sq.tcccTreatments || 0;
+    b.grassAmbushes += sq.grassAmbushes || 0;
+    b.waterPopups += sq.waterPopups || 0;
 
     sim.clearAll();
   }
@@ -278,7 +289,12 @@ export function runTacticalBenchmark({
         evades: b.evades,
         covers: b.covers,
         losRepositions: b.losRepositions,
-        ffHolds: b.ffHolds
+        ffHolds: b.ffHolds,
+        fractures: b.fractures,
+        limbsSevered: b.limbsSevered,
+        tcccTreatments: b.tcccTreatments,
+        grassAmbushes: b.grassAmbushes,
+        waterPopups: b.waterPopups
       }
     });
   }

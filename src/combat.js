@@ -7,6 +7,7 @@ import {
   getWaterInfo,
   getSurfaceEffect,
   getWaterCapability,
+  isInTallGrass,
   findVaultTargetAhead,
   computeObstacleAvoidSteer,
   resolveObstacleCollision,
@@ -31,6 +32,7 @@ const MATCH_LIMIT = 95;
 const STALEMATE_LIMIT = 18;
 const DEATH_TIME = 0.6;
 const FLASH_TIME = 0.12;
+const LIVE_BATTLE_PACE = 0.52; // Cinematic readable live combat speed at 1x (~48% slower than frantic old pace!)
 const _tmpVec = new THREE.Vector3();
 
 const NOOP_AUDIO = Object.freeze({
@@ -56,7 +58,11 @@ const NOOP_AUDIO = Object.freeze({
   playRifleBurst() {},
   playHeavySupportShot() {},
   playSuppressedShot() {},
+  playSmgBurst() {},
   playFoamLauncher() {},
+  playTcccBandage() {},
+  playGrassRustle() {},
+  playTraumaInjury() {},
   playBipodDeploy() {},
   playMedicPrep() {},
   playSoldierStagger() {},
@@ -79,7 +85,8 @@ export function createCombat({
   audio = null,
   onShake = () => {},
   onWaterRipple = () => {},
-  tacticalFlags = null
+  tacticalFlags = null,
+  livePace = true
 }) {
   if (!scene || !projectilesGroup || !effectsGroup) {
     throw new Error("Combat requires scene, projectilesGroup and effectsGroup.");
@@ -149,6 +156,8 @@ export function createCombat({
       wetTimer: 0, wetDripTick: 0, wetTrackTick: 0, wasInWater: false,
       isDrowning: false, drownBannerShown: false, drownBubbleTick: 0, drownedDeath: false,
       isSwimming: false, waterDirX: 0, waterDirZ: 1, waterMoveSpeed: 0,
+      inElephantGrass: false, isConcealedGrass: false, grassAmbushReady: false, revealTimer: 0, ambushBonusTimer: 0,
+      waterSubmergeOffset: 1.06,
       kickAnimTimer: 0, kickSide: 1,
       pitchAnim: 0, airSpin: 0, deimaticUsed: false, autotomyUsed: false,
       sacrificing: false, sacrificeTimer: 0, pendingFlipStun: false, wasAirborne: false,
@@ -258,25 +267,25 @@ export function createCombat({
     }
   }
 
-  function computeEffectiveFloor(unit, groundY, waterInfo, timeNow) {
+  function computeEffectiveFloor(unit, groundY, waterInfo, timeNow, simDt = 0.016) {
     const baseFloor = groundY + computeFloorOffset(unit);
     if (isAirborneTarget(unit) || !waterInfo.inWater) return baseFloor;
     const cap = getWaterCapability(unit.id);
     if (cap === "shallow_only" && waterInfo.isDeep) {
       // Small insects bob half-submerged at the surface while fighting & struggling in deep water!
-      return Math.max(baseFloor, waterInfo.waterY - 0.11 + Math.sin(timeNow * 9.5 + unit.phase) * 0.045);
+      return Math.max(baseFloor, waterInfo.waterY - 0.12 + Math.sin(timeNow * 9.5 + unit.phase) * 0.045);
     }
     if (cap === "swim" && waterInfo.depth > 0.16) {
       // Centipede glides sleekly along the deep lake surface like a water snake!
       return Math.max(baseFloor, waterInfo.waterY - 0.065 + Math.sin(timeNow * 5.2 + unit.phase) * 0.025);
     }
     if (cap === "wade_deep" && waterInfo.isDeep) {
-      // Deep 3-tier submersion: Rhino/Stag sink up to mid/upper shell in the deep trench, horns/pincers plowing waves!
+      // Deep 3-tier submersion: Rhino/Stag sink deeply in the deep lake trench, horns/pincers plowing waves!
       const maxSub = unit.id === "rhino"
-        ? (waterInfo.isAbyss ? 0.78 : 0.62)
+        ? (waterInfo.isAbyss ? 0.98 : 0.76)
         : unit.id === "stag_beetle"
-          ? (waterInfo.isAbyss ? 0.64 : 0.5)
-          : (waterInfo.isAbyss ? 0.5 : 0.4);
+          ? (waterInfo.isAbyss ? 0.8 : 0.62)
+          : (waterInfo.isAbyss ? 0.66 : 0.5);
       return Math.max(baseFloor, waterInfo.waterY - maxSub) + Math.sin(timeNow * 3.8 + unit.phase) * 0.025;
     }
     if (cap === "raft" && waterInfo.isDeep) {
@@ -285,8 +294,21 @@ export function createCombat({
       return Math.max(baseFloor, waterInfo.waterY - sub) + Math.sin(timeNow * 5.8 + unit.phase) * 0.028;
     }
     if (cap === "wade_slow" && waterInfo.isDeep) {
-      // Tiny Toy Soldiers wade chest-deep with helmet & weapon held above lake surface!
-      return Math.max(baseFloor, waterInfo.waterY - 0.34) + Math.sin(timeNow * 5.2 + unit.phase) * 0.025;
+      // Authentic Special Forces Riverine Deep-Water Submersion (soldier total height ~1.62m, chest=1.04m, chin=1.26m, eyes=1.38m):
+      //   - Submerged Crocodile Stalk: 1.24m + 0.16m pelvis crouch = ~1.40m submerged (ONLY helmet, goggles & eyes above water!)
+      //   - Water Pop-Up Ambush Surge: rises swiftly to ~0.92m (mid-chest clear above explosive splash!)
+      //   - Deep Wading / Chest-Deep Firing: ~1.06m submerged (water genuinely up to upper chest/armpits!)
+      const wantSub = unit.sq?.waterSubmerged
+        ? 1.24
+        : (unit.sq?.waterPopupTimer || 0) > 0
+          ? 0.92
+          : 1.06;
+      if (typeof unit.waterSubmergeOffset !== "number") unit.waterSubmergeOffset = wantSub;
+      unit.waterSubmergeOffset += (wantSub - unit.waterSubmergeOffset) * Math.min(1, 7.5 * Math.max(0.004, simDt));
+      const bob = unit.sq?.waterSubmerged
+        ? Math.sin(timeNow * 2.2 + unit.phase) * 0.012
+        : Math.sin(timeNow * 4.5 + unit.phase) * 0.022;
+      return Math.max(baseFloor, waterInfo.waterY - unit.waterSubmergeOffset) + bob;
     }
     return baseFloor;
   }
@@ -305,11 +327,16 @@ export function createCombat({
     let fallback = null, fallbackDistance = Infinity;
     const antiAir = canHitAirborne(attacker);
     const ignore = attacker.ignoreTargetTimer > 0 ? attacker.ignoreTarget : null;
+    const staleReveal = elapsed - lastMatchDamageTime >= 5.5;
+    const attWater = getWaterInfo(attacker.group.position.x, attacker.group.position.z);
     for (const target of units) {
       if (!target.alive || target.team === attacker.team) continue;
       const d = Math.hypot(target.group.position.x - attacker.group.position.x, target.group.position.z - attacker.group.position.z);
       const isIgnored = target === ignore;
-      if ((!isAirborneTarget(target) || antiAir) && !isIgnored) {
+      // Respect elephant-grass & submerged deep-water concealment against insects (unless close, in same lake, revealed, or anti-stall!)
+      const concealedGrass = !staleReveal && Boolean(target.isConcealedGrass) && (target.revealTimer || 0) <= 0 && d > 5.0;
+      const concealedWater = !staleReveal && Boolean(target.sq?.waterSubmerged) && (target.revealTimer || 0) <= 0 && !attWater.inWater && d > 5.8;
+      if ((!isAirborneTarget(target) || antiAir) && !isIgnored && !concealedGrass && !concealedWater) {
         if (d < bestDistance) { bestDistance = d; best = target; }
       } else if (d < fallbackDistance) {
         fallbackDistance = d;
@@ -363,6 +390,13 @@ export function createCombat({
     target.vaultAirActive = false;
     target.vaultGoal = null;
     target.jumpWindup = 0;
+    if (target.sq) {
+      target.sq.burstRemaining = 0;
+      target.sq.markPrepTimer = 0;
+      target.sq.tcccTimer = 0;
+      target.sq.tcccPatient = null;
+      target.sq.waterSubmerged = false;
+    }
     if (options.fromRhino && (target.flipAir || target.flipTimer > 0)) {
       target.flipRecoverAir = true;
       target.flipAir = false;
@@ -482,13 +516,14 @@ export function createCombat({
       }
     }
 
-    // High-ground damage bonus on elevated terrain (e.g., Rotten Log bridge!)
+    // High-ground damage bonus & Ambush First-Strike Bonus (+25%!)
     if (!isDot && attacker) {
       const aSurf = getSurfaceEffect(attacker.group.position.x, attacker.group.position.z);
       if (aSurf.damageMult && aSurf.damageMult !== 1) amount *= aSurf.damageMult;
-      // Late-battle adrenaline keeps heavy tank duels decisive instead of dragging past 45s!
-      if (elapsed > 26) {
-        amount *= 1 + Math.min(0.65, (elapsed - 26) * 0.032);
+      if ((attacker.ambushBonusTimer || 0) > 0) amount *= 1.25;
+      // Late-battle adrenaline keeps heavy tank duels decisive instead of dragging past 55s!
+      if (elapsed > 36) {
+        amount *= 1 + Math.min(0.65, (elapsed - 36) * 0.028);
       }
     }
 
@@ -497,10 +532,13 @@ export function createCombat({
       amount *= 1.22;
     }
 
-    // Tiny Toy Soldier directional obstacle cover protection (-35% incoming damage!)
+    // Tiny Toy Soldier directional obstacle cover protection (-35% DMG) OR IMT low-profile prone/crawl protection (-30% DMG!)
+    const isCrawling = target.definition.isHuman && (target.sq?.state === "high_crawl" || target.sq?.state === "low_crawl");
     if (!isDot && target.definition.isHuman && (target.sq?.inCover || hasCoverProtection(target, origin.x, origin.z))) {
       amount *= 0.65;
       if (amount >= 14) effects.floatingText(target.group.position, "CHẮN ĐÒN!", "#6ee7b7", 0.8);
+    } else if (!isDot && isCrawling) {
+      amount *= 0.7;
     }
 
     const baseArmor = target.armorShredTimer > 0 ? Math.max(0, target.definition.armor - 0.25) : target.definition.armor;
@@ -569,6 +607,78 @@ export function createCombat({
             }
             target.cooldown = Math.max(target.cooldown, 0.16);
             effects.soldierHitVfx(target.group.position, 1, nx, nz);
+          }
+        }
+
+        // Realistic Battlefield Trauma caused by Insect Attacks (Severed Limbs + Fractures -> Real work for 68W Combat Medic!)
+        if (attacker && !attacker.definition.isHuman && target.sq && target.hp > 0) {
+          const tsq = target.sq;
+          const isShearingBug =
+            attacker.id === "mantis" ||
+            attacker.id === "stag_beetle" ||
+            attacker.id === "rhino" ||
+            attacker.id === "centipede" ||
+            attacker.id === "bombardier";
+          const isBluntBug =
+            attacker.id === "rhino" ||
+            attacker.id === "grasshopper" ||
+            attacker.id === "stag_beetle" ||
+            attacker.id === "centipede" ||
+            attacker.id === "bombardier";
+
+          let traumaApplied = false;
+          // 1. Limb Severance (max 1 severed limb per soldier; heavy shearing/crushing insect attacks!)
+          if (!tsq.severedArm && !tsq.severedLeg && target.hp < target.maxHp * 0.9) {
+            const severChance =
+              isShearingBug && finalDmg >= 14 ? 0.38 :
+              finalDmg >= 20 ? 0.26 : 0;
+            if (severChance > 0 && Math.random() < severChance) {
+              const loseArm = Math.random() < 0.55;
+              if (loseArm) {
+                tsq.severedArm = true;
+                tsq.fractureArm = false;
+              } else {
+                tsq.severedLeg = true;
+                tsq.fractureLeg = false;
+              }
+              tsq.isBleeding = true;
+              tsq.bleedDps = 4.2;
+              tsq.bleedVfxTick = 0.05;
+              tsq.limbsSevered = (tsq.limbsSevered || 0) + 1;
+              squadCtrl.syncTraumaVisuals(target);
+              effects.severedLimbVfx(target.group.position, loseArm ? "arm" : "leg", nx, nz);
+              effects.floatingText(
+                target.group.position,
+                loseArm ? "ĐỨT TAY! GỌI QUÂN Y!" : "ĐỨT CHÂN! GỌI QUÂN Y!",
+                "#f87171",
+                0.96
+              );
+              if (!options.silent) sfx.playTraumaInjury(true);
+              traumaApplied = true;
+            }
+          }
+
+          // 2. Bone Fracture (fractured leg causes limping + slow; fractured arm hurts aim & ROF until Medic splints it!)
+          if (!traumaApplied && finalDmg >= 6) {
+            const fracChance = finalDmg >= 16 ? 0.44 : finalDmg >= 10 ? 0.30 : 0.16;
+            if (Math.random() < fracChance) {
+              const wantLeg = isBluntBug ? Math.random() < 0.72 : Math.random() < 0.38;
+              if (wantLeg && !tsq.fractureLeg && !tsq.severedLeg) {
+                tsq.fractureLeg = true;
+                tsq.treatedLegSplint = false;
+                tsq.fracturesReceived = (tsq.fracturesReceived || 0) + 1;
+                effects.fractureCrackVfx(target.group.position);
+                effects.floatingText(target.group.position, "GÃY CHÂN! GỌI QUÂN Y!", "#fca5a5", 0.88);
+                if (!options.silent) sfx.playTraumaInjury(false);
+              } else if (!tsq.fractureArm && !tsq.severedArm) {
+                tsq.fractureArm = true;
+                tsq.treatedArmSplint = false;
+                tsq.fracturesReceived = (tsq.fracturesReceived || 0) + 1;
+                effects.fractureCrackVfx(target.group.position);
+                effects.floatingText(target.group.position, "GÃY TAY! GỌI QUÂN Y!", "#fca5a5", 0.88);
+                if (!options.silent) sfx.playTraumaInjury(false);
+              }
+            }
           }
         }
       }
@@ -1061,8 +1171,11 @@ export function createCombat({
     alert: "Phát hiện",
     evade: "Né đòn",
     reload: "Nạp đạn",
-    heal_prep: "Chuẩn bị hồi",
-    support_heal: "Đi cứu thương",
+    heal_prep: "Chuẩn bị cứu",
+    tccc_treat: "Băng bó TCCC",
+    support_heal: "Áp sát cứu thương",
+    seated_fire: "Đứt chân · Ngồi bắn",
+    downed_crawl: "Đứt chân · Trườn",
     mark_prep: "Ngắm laser",
     bipod_plant: "Đặt chân chống",
     cover_look: "Nhìn vật chắn",
@@ -1073,7 +1186,18 @@ export function createCombat({
     regroup: "Củng cố",
     counter: "Giao tranh",
     retreat_bound: "Lùi luân phiên",
-    wounded_retreat: "Lùi về Hỗ Trợ",
+    center_peel: "Rút cuốn chiếu",
+    rush_bound: "Nước rút 3–5s",
+    high_crawl: "Bò cao",
+    low_crawl: "Bò thấp",
+    drop_roll: "Lăn vào nấp",
+    search_assess: "Quét 120°",
+    security_halt: "Cảnh giới 360°",
+    wounded_retreat: "Lùi về Quân Y",
+    water_wade: "Lội nước High Port",
+    water_submerge: "Ngụp phục kích hồ",
+    water_popup: "Trồi dậy phục kích!",
+    grass_stalk: "Ẩn mình cỏ voi",
     grenade_throw: "Ném lựu đạn",
     hit_stagger: "Loạng choạng",
     check_ally: "Nhìn đồng đội",
@@ -1146,11 +1270,20 @@ export function createCombat({
       const tgt = sq.lockedTarget && sq.lockedTarget.alive ? sq.lockedTarget : null;
       const tgtName = tgt ? `→ ${tgt.definition.shortName}` : sq.investigatePos ? "→ Tìm vị trí cũ" : "→ Quét";
       const extra =
-        u.definition.soldierRole === "medic" ? ` · Hồi ${sq.healCharges}/${sq.maxHealCharges}` :
+        u.definition.soldierRole === "medic" ? ` · TCCC ${sq.healCharges}/${sq.maxHealCharges}` :
         u.definition.soldierRole === "rifle" ? ` · Lựu ${sq.grenades}` :
         "";
+      const injuryTag =
+        sq.severedLeg ? (sq.isBleeding ? " [ĐỨT CHÂN·MÁU]" : " [ĐỨT CHÂN·GARÔ]") :
+        sq.severedArm ? (sq.isBleeding ? " [ĐỨT TAY·MÁU]" : " [ĐỨT TAY·GARÔ]") :
+        sq.fractureLeg ? " [GÃY CHÂN]" :
+        sq.fractureArm ? " [GÃY TAY]" : "";
+      const stealthTag =
+        sq.waterSubmerged ? " [NGỤP HỒ]" :
+        sq.waterPopupTimer > 0 ? " [POP-UP +30%]" :
+        u.isConcealedGrass ? " [ẨN CỎ VOI]" : "";
       const moraleTag = sq.moralePenaltyTimer > 0 ? " [-10%]" : "";
-      const line1 = `${role} · ${stLabel}${moraleTag}`;
+      const line1 = `${role} · ${stLabel}${stealthTag}${injuryTag}${moraleTag}`;
       const line2 = `${tgtName} · Đạn ${sq.ammo}/${sq.maxAmmo}${extra}`;
       const fullKey = line1 + "|" + line2;
 
@@ -1306,7 +1439,7 @@ export function createCombat({
       effects.step(rawClamped * 0.25);
       return result;
     }
-    const simDt = rawClamped * timeScale;
+    const simDt = rawClamped * timeScale * (livePace ? LIVE_BATTLE_PACE : 1.0);
     if (simDt <= 0) return result;
     elapsed += simDt;
     squadCtrl.stepDangerZones(simDt);
@@ -1395,6 +1528,20 @@ export function createCombat({
       if (unit.lowFlutterTimer > 0) unit.lowFlutterTimer = Math.max(0, unit.lowFlutterTimer - simDt);
       if (unit.markedTimer > 0) unit.markedTimer = Math.max(0, unit.markedTimer - simDt);
       if (unit.avoidLockTimer > 0) unit.avoidLockTimer = Math.max(0, unit.avoidLockTimer - simDt);
+      if (unit.revealTimer > 0) unit.revealTimer = Math.max(0, unit.revealTimer - simDt);
+      if (unit.ambushBonusTimer > 0) unit.ambushBonusTimer = Math.max(0, unit.ambushBonusTimer - simDt);
+
+      // Track Towering Elephant Grass concealment for BOTH insects & soldiers!
+      const grassZoneNow = !isAirborneTarget(unit) ? isInTallGrass(unit.group.position.x, unit.group.position.z) : null;
+      unit.inElephantGrass = Boolean(grassZoneNow);
+      unit.isConcealedGrass = Boolean(grassZoneNow && unit.revealTimer <= 0);
+      if (!unit.definition.isHuman) {
+        if (grassZoneNow && unit.revealTimer <= 0) {
+          unit.grassAmbushReady = true;
+        } else if (!grassZoneNow && unit.grassAmbushReady && unit.ambushBonusTimer <= 0) {
+          unit.grassAmbushReady = false;
+        }
+      }
       if (unit.targetGlowTimer > 0) unit.targetGlowTimer = Math.max(0, unit.targetGlowTimer - simDt);
       if (unit.ignoreTargetTimer > 0) {
         unit.ignoreTargetTimer = Math.max(0, unit.ignoreTargetTimer - simDt);
@@ -1425,9 +1572,10 @@ export function createCombat({
       }
       const groundY = getTerrainHeight(unit.group.position.x, unit.group.position.z);
       const waterNow = getWaterInfo(unit.group.position.x, unit.group.position.z);
-      const floorY = computeEffectiveFloor(unit, groundY, waterNow, elapsed);
-      // Smoothly hug gentle downhill slopes & water surface buoyancy when walking/wading
-      if (!isGrappled && !unit.wasAirborne && unit.vy <= 0 && unit.group.position.y > floorY && unit.group.position.y - floorY < 0.34) {
+      const floorY = computeEffectiveFloor(unit, groundY, waterNow, elapsed, simDt);
+      // Smoothly hug downhill slopes & steep lakebanks when walking/wading without false airborne triggers
+      const hugThreshold = waterNow.inWater ? 0.58 : 0.34;
+      if (!isGrappled && !unit.wasAirborne && unit.vy <= 0 && unit.group.position.y > floorY && unit.group.position.y - floorY < hugThreshold) {
         unit.group.position.y = floorY;
         unit.vy = 0;
       }
@@ -1777,7 +1925,7 @@ export function createCombat({
             }
             unit.pitchAnim = 0.15;
             unit.group.rotation.x += (unit.pitchAnim - unit.group.rotation.x) * Math.min(1, 14 * simDt);
-            const gFloor = getTerrainHeight(unit.group.position.x, unit.group.position.z) + computeFloorOffset(unit);
+            const gFloor = computeEffectiveFloor(unit, getTerrainHeight(unit.group.position.x, unit.group.position.z), getWaterInfo(unit.group.position.x, unit.group.position.z), elapsed, simDt);
             if (unit.group.position.y < gFloor) unit.group.position.y = gFloor;
             unit.group.updateMatrixWorld(true);
             if (gripNode) gripNode.getWorldPosition(_tmpVec);
@@ -1806,7 +1954,7 @@ export function createCombat({
             }
             unit.pitchAnim = tooHeavy ? -0.18 * Math.sin(liftT * Math.PI) : -0.78 * Math.sin(liftT * Math.PI * 0.5);
             unit.group.rotation.x += (unit.pitchAnim - unit.group.rotation.x) * Math.min(1, 14 * simDt);
-            const gFloor = getTerrainHeight(unit.group.position.x, unit.group.position.z) + computeFloorOffset(unit);
+            const gFloor = computeEffectiveFloor(unit, getTerrainHeight(unit.group.position.x, unit.group.position.z), getWaterInfo(unit.group.position.x, unit.group.position.z), elapsed, simDt);
             if (unit.group.position.y < gFloor) unit.group.position.y = gFloor;
             unit.group.updateMatrixWorld(true);
             if (gripNode) gripNode.getWorldPosition(_tmpVec);
@@ -2030,6 +2178,22 @@ export function createCombat({
         const targetAirborne = isAirborneTarget(target);
         const canMeleeNow = canMeleeHitTarget(unit, target);
 
+        // Insect Surprise Elephant-Grass Ambush: burst explosively out of tall elephant grass when prey approaches!
+        if (unit.grassAmbushReady && unit.inElephantGrass && !isRooted && !targetAirborne && edgeDistance <= (unit.id === "ant" ? 5.6 : 7.8)) {
+          unit.grassAmbushReady = false;
+          unit.revealTimer = 3.2;
+          unit.ambushBonusTimer = 2.6;
+          unit.hasteTimer = Math.max(unit.hasteTimer, 1.85);
+          unit.hasteMultiplier = Math.max(unit.hasteMultiplier, 1.44);
+          unit.group.userData.kbx = (unit.group.userData.kbx || 0) + nx * 6.8;
+          unit.group.userData.kbz = (unit.group.userData.kbz || 0) + nz * 6.8;
+          unit.group.rotation.y = Math.atan2(dx, dz);
+          effects.grassAmbushBurstVfx(unit.group.position, nx, nz);
+          sfx.playGrassRustle();
+          effects.floatingText(unit.group.position, "TẬP KÍCH TỪ CỎ VOI!", "#bef264", 0.94);
+          squadCtrl.addDangerZone(unit, target.group.position, 2.5, nx, nz, false, 0.72, elapsed);
+        }
+
         // Anti-stall & unstick monitor: if unable to close distance to target for >1.6s, flip detour side or switch targets!
         if (edgeDistance > unit.definition.range && !isRooted) {
           if (dist < unit.lastTargetDist - 0.18) {
@@ -2086,6 +2250,7 @@ export function createCombat({
           unit.grappleTick = 0;
           unit.grappleHeavy = target.definition.mass > unit.definition.mass * 1.25;
           target.grappledBy = unit;
+          if (target.sq) target.sq.burstRemaining = 0;
           releaseCoil(target);
           unit.group.rotation.y = Math.atan2(dx, dz);
           sfx.playPinchClamp();
@@ -2124,6 +2289,7 @@ export function createCombat({
           unit.coilTarget = target;
           unit.coilTick = 0;
           target.constrictedBy = unit;
+          if (target.sq) target.sq.burstRemaining = 0;
           target.rootTimer = Math.max(target.rootTimer, 2.8);
           effects.puff(target.group.position, 0x84cc16, 4, 0.24, 0.38);
           effects.floatingText(target.group.position, "QUẤN ĐỘC!", "#a3e635", 0.94);
@@ -2222,7 +2388,8 @@ export function createCombat({
         }
         unit.wasInWater = true;
         unit.wetTimer = 3.2;
-        const activelyMovingInWater = isMoving || kbSpeed > 1.0 || stepDist > 0.015;
+        const stealthSubmerged = Boolean(unit.sq?.waterSubmerged && !isMoving && kbSpeed < 0.5);
+        const activelyMovingInWater = !stealthSubmerged && (isMoving || kbSpeed > 1.0 || stepDist > 0.015);
         if (activelyMovingInWater && !unit.isDrowning) {
           unit.wakeTick += simDt;
           if (unit.isSwimming) {
@@ -2374,7 +2541,7 @@ export function createCombat({
       if (!isGrappled) {
         const fGround = getTerrainHeight(unit.group.position.x, unit.group.position.z);
         const fWater = getWaterInfo(unit.group.position.x, unit.group.position.z);
-        const finalFloor = computeEffectiveFloor(unit, fGround, fWater, elapsed);
+        const finalFloor = computeEffectiveFloor(unit, fGround, fWater, elapsed, 0);
         if (unit.group.position.y < finalFloor) unit.group.position.y = finalFloor;
       }
       clampUnit(unit);
@@ -2389,7 +2556,7 @@ export function createCombat({
       resolveObstacleCollision(unit, simDt, isAirborneTarget(unit));
       const fGround = getTerrainHeight(unit.group.position.x, unit.group.position.z);
       const fWater = getWaterInfo(unit.group.position.x, unit.group.position.z);
-      const fY = computeEffectiveFloor(unit, fGround, fWater, elapsed);
+      const fY = computeEffectiveFloor(unit, fGround, fWater, elapsed, 0);
       if (!unit.grappledBy && unit.group.position.y < fY) unit.group.position.y = fY;
       clampUnit(unit);
     }
@@ -2482,6 +2649,14 @@ export function createCombat({
       if (unit.model.medBeaconMesh) unit.model.medBeaconMesh.visible = false;
       if (unit.model.handGrenadeMesh) unit.model.handGrenadeMesh.visible = false;
       if (unit.model.aimLaserMesh) unit.model.aimLaserMesh.visible = false;
+      if (unit.model.leftElbowPivot) unit.model.leftElbowPivot.visible = true;
+      if (unit.model.rightKneePivot) unit.model.rightKneePivot.visible = true;
+      if (unit.model.armStumpMesh) unit.model.armStumpMesh.visible = false;
+      if (unit.model.armBandageMesh) unit.model.armBandageMesh.visible = false;
+      if (unit.model.armSplintMesh) unit.model.armSplintMesh.visible = false;
+      if (unit.model.legStumpMesh) unit.model.legStumpMesh.visible = false;
+      if (unit.model.legBandageMesh) unit.model.legBandageMesh.visible = false;
+      if (unit.model.legSplintMesh) unit.model.legSplintMesh.visible = false;
       if (unit.model.magPivot) unit.model.magPivot.visible = true;
       if (unit.model.feedCoverPivot) unit.model.feedCoverPivot.rotation.x = 0;
       if (unit.model.barrelSwingPivot) unit.model.barrelSwingPivot.rotation.y = 0;
@@ -2504,6 +2679,8 @@ export function createCombat({
       unit.wetTimer = 0; unit.wetDripTick = 0; unit.wetTrackTick = 0; unit.wasInWater = false;
       unit.isDrowning = false; unit.drownBannerShown = false; unit.drownBubbleTick = 0; unit.drownedDeath = false;
       unit.isSwimming = false; unit.waterDirX = 0; unit.waterDirZ = 1; unit.waterMoveSpeed = 0;
+      unit.inElephantGrass = false; unit.isConcealedGrass = false; unit.grassAmbushReady = false; unit.revealTimer = 0; unit.ambushBonusTimer = 0;
+      unit.waterSubmergeOffset = 1.06;
       unit.kickAnimTimer = 0; unit.kickSide = 1;
       unit.pitchAnim = 0; unit.airSpin = 0; unit.deimaticUsed = false; unit.autotomyUsed = false;
       unit.sacrificing = false; unit.sacrificeTimer = 0; unit.pendingFlipStun = false; unit.wasAirborne = false;
@@ -2557,6 +2734,7 @@ export function createCombat({
     let blueAlive = 0, redAlive = 0, blueTotal = 0, redTotal = 0;
     let squadEvades = 0, squadCovers = 0, squadHeals = 0, squadSignals = 0, squadReloads = 0;
     let squadGrenades = 0, squadGrenadeFF = 0, squadSuppressions = 0, squadLosRepos = 0, squadFFHolds = 0;
+    let squadFractures = 0, squadSevered = 0, squadTccc = 0, squadGrassAmb = 0, squadWaterPop = 0;
     for (const u of units) {
       if (u.team === "blue") { blueTotal++; if (u.alive) blueAlive++; }
       else { redTotal++; if (u.alive) redAlive++; }
@@ -2571,6 +2749,11 @@ export function createCombat({
         squadSuppressions += u.sq.suppressionCount || 0;
         squadLosRepos += u.sq.losRepositionCount || 0;
         squadFFHolds += u.sq.ffHoldCount || 0;
+        squadFractures += u.sq.fracturesReceived || 0;
+        squadSevered += u.sq.limbsSevered || 0;
+        squadTccc += u.sq.tcccTreatments || 0;
+        squadGrassAmb += u.sq.grassAmbushes || 0;
+        squadWaterPop += u.sq.waterPopups || 0;
       }
     }
     return {
@@ -2593,7 +2776,12 @@ export function createCombat({
         grenadeFF: squadGrenadeFF,
         suppressions: squadSuppressions,
         losRepositions: squadLosRepos,
-        ffHolds: squadFFHolds
+        ffHolds: squadFFHolds,
+        fractures: squadFractures,
+        limbsSevered: squadSevered,
+        tcccTreatments: squadTccc,
+        grassAmbushes: squadGrassAmb,
+        waterPopups: squadWaterPop
       },
       directors: {
         blue: squadCtrl.getDirectorState("blue"),

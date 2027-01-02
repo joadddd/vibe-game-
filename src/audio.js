@@ -687,23 +687,112 @@ export function createAudioController() {
   }
 
   function playFoamLauncher() {
-    if (!canTrigger("foam", 110)) return;
+    playSmgBurst();
+  }
+
+  // Crisp compact MP7A1 4.6mm PDW / Submachine Gun rapid burst pop!
+  function playSmgBurst() {
+    if (!canTrigger("smg", 32)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor() * (0.96 + Math.random() * 0.08);
+    const n = c.createBufferSource();
+    n.buffer = noiseWhite;
+    const f = c.createBiquadFilter();
+    f.type = "bandpass";
+    f.frequency.setValueAtTime(2450 * p, now);
+    f.Q.value = 2.0;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.19, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.044);
+    n.connect(f);
+    f.connect(g);
+    g.connect(masterGain);
+    n.start(now);
+    n.stop(now + 0.05);
+
+    const osc = c.createOscillator();
+    const og = c.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(860 * p, now);
+    osc.frequency.exponentialRampToValueAtTime(260 * p, now + 0.036);
+    og.gain.setValueAtTime(0.14, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+    osc.connect(og);
+    og.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 0.042);
+  }
+
+  // Realistic tactile Velcro rip + tourniquet cinch sound during hands-on 68W TCCC!
+  function playTcccBandage() {
+    if (!canTrigger("tccc", 240)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor();
+    const n = c.createBufferSource();
+    n.buffer = noisePink;
+    const bp = c.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(1600 * p, now);
+    bp.frequency.linearRampToValueAtTime(2600 * p, now + 0.14);
+    bp.Q.value = 1.8;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.01, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    n.connect(bp);
+    bp.connect(g);
+    g.connect(masterGain);
+    n.start(now);
+    n.stop(now + 0.19);
+  }
+
+  // Crisp trauma bone-crack / limb-shearing audio cue!
+  // Crisp dry elephant-grass rustle / burst when ambushing out of tall grass!
+  function playGrassRustle() {
+    if (!canTrigger("grass-rustle", 160)) return;
+    const c = ensureContext();
+    if (!c || !masterGain) return;
+    const now = c.currentTime;
+    const p = pitchFactor();
+    const n = c.createBufferSource();
+    n.buffer = noiseWhite;
+    const bp = c.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(1900 * p, now);
+    bp.frequency.exponentialRampToValueAtTime(3600 * p, now + 0.16);
+    bp.Q.value = 1.4;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.01, now);
+    g.gain.linearRampToValueAtTime(0.22, now + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    n.connect(bp);
+    bp.connect(g);
+    g.connect(masterGain);
+    n.start(now);
+    n.stop(now + 0.25);
+  }
+
+  function playTraumaInjury(isSevered = false) {
+    if (!canTrigger("trauma", 140)) return;
     const c = ensureContext();
     if (!c || !masterGain) return;
     const now = c.currentTime;
     const p = pitchFactor();
     const osc = c.createOscillator();
     const g = c.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(280 * p, now);
-    osc.frequency.exponentialRampToValueAtTime(540 * p, now + 0.07);
-    osc.frequency.exponentialRampToValueAtTime(170 * p, now + 0.16);
-    g.gain.setValueAtTime(0.26, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+    osc.type = isSevered ? "sawtooth" : "triangle";
+    osc.frequency.setValueAtTime((isSevered ? 520 : 380) * p, now);
+    osc.frequency.exponentialRampToValueAtTime((isSevered ? 95 : 130) * p, now + (isSevered ? 0.14 : 0.085));
+    g.gain.setValueAtTime(isSevered ? 0.3 : 0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (isSevered ? 0.16 : 0.095));
     osc.connect(g);
     g.connect(masterGain);
     osc.start(now);
-    osc.stop(now + 0.18);
+    osc.stop(now + (isSevered ? 0.17 : 0.1));
   }
 
   function playSquadWhistle() {
@@ -1004,7 +1093,11 @@ export function createAudioController() {
     playRifleBurst,
     playHeavySupportShot,
     playSuppressedShot,
+    playSmgBurst,
     playFoamLauncher,
+    playTcccBandage,
+    playGrassRustle,
+    playTraumaInjury,
     playBipodDeploy,
     playMedicPrep,
     playSoldierStagger,

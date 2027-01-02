@@ -77,15 +77,93 @@ function wrapAngle(a) {
   return a;
 }
 
-const _hintLeftNormal = new THREE.Vector3(0.55, -0.82, -0.22);
-const _hintRightNormal = new THREE.Vector3(-0.62, -0.78, -0.28);
+const _hintLeftNormal = new THREE.Vector3(0.68, -0.68, -0.15);
+const _hintLeftKneel = new THREE.Vector3(0.18, -0.97, 0.14); // TC 3-22.9 kneeling tripod: drops support elbow down onto/just past front knee!
+const _hintRightNormal = new THREE.Vector3(-0.9, -0.4, -0.1);
 const _hintLeftSignal = new THREE.Vector3(0.75, -0.25, 0.35);
 const _hintPostGround = new THREE.Vector3(0.85, 0.25, -0.55);
+
+// Exact per-role zero-clip weapon stances solved for TC 3-22.9 true cheek-weld & eye-on-optic alignment:
+// - Rifle raised to high front right shoulder pocket (y=0.355..0.375, z>=+0.088, ZERO chest/arm/backpack clip)
+// - Neck/head shifts slightly right-forward inside collar + rolls right (+0.34) so Right Eye looks STRAIGHT THROUGH the optic!
+// - weaponPivot & headPivot use "YXZ" Euler order to cancel torso forward lean (spPitch), keeping barrel 100% LEVEL!
+const WEAPON_STANCES = Object.freeze({
+  scout: {
+    aimSpineYaw: -0.82,
+    aimPos: [0.112, 0.365, 0.32],
+    kneelAimPos: [0.106, 0.348, 0.325],
+    headAimPos: [-0.022, 0.382, 0.048],
+    headAimRoll: 0.34,
+    lowSpineYaw: -0.52,
+    lowPos: [0.075, 0.255, 0.3],
+    lowRot: [0.34, 0.84, 0.06],
+    holdSpineYaw: -0.64,
+    holdPos: [0.095, 0.295, 0.312],
+    holdRot: [0.14, 0.85, 0.03],
+    evadePos: [0.06, 0.235, 0.285],
+    evadeRot: [0.32, 0.92, -0.24],
+    reloadPos: [0.085, 0.275, 0.295],
+    reloadRot: [-0.26, 0.82, -0.46]
+  },
+  rifle: {
+    aimSpineYaw: -0.76,
+    aimPos: [0.046, 0.365, 0.312],
+    kneelAimPos: [0.042, 0.348, 0.318],
+    headAimPos: [-0.052, 0.382, 0.044],
+    headAimRoll: 0.35,
+    lowSpineYaw: -0.48,
+    lowPos: [0.035, 0.25, 0.295],
+    lowRot: [0.34, 0.8, 0.06],
+    holdSpineYaw: -0.6,
+    holdPos: [0.042, 0.29, 0.306],
+    holdRot: [0.15, 0.8, 0.03],
+    evadePos: [0.03, 0.23, 0.28],
+    evadeRot: [0.32, 0.88, -0.24],
+    reloadPos: [0.04, 0.27, 0.29],
+    reloadRot: [-0.28, 0.78, -0.48]
+  },
+  support: {
+    aimSpineYaw: -0.8,
+    aimPos: [0.056, 0.33, 0.352],
+    kneelAimPos: [0.052, 0.314, 0.356],
+    bipodPos: [0.058, 0.31, 0.362],
+    headAimPos: [-0.056, 0.386, 0.048],
+    headAimRoll: 0.34,
+    lowSpineYaw: -0.48,
+    lowPos: [0.052, 0.215, 0.332],
+    lowRot: [0.28, 0.82, 0.06],
+    holdSpineYaw: -0.62,
+    holdPos: [0.054, 0.258, 0.344],
+    holdRot: [0.14, 0.82, 0.03],
+    evadePos: [0.045, 0.21, 0.32],
+    evadeRot: [0.26, 0.88, -0.22],
+    reloadPos: [0.052, 0.255, 0.33],
+    reloadRot: [-0.2, 0.78, -0.1]
+  },
+  medic: {
+    aimSpineYaw: -0.74,
+    aimPos: [0.016, 0.365, 0.272],
+    kneelAimPos: [0.012, 0.348, 0.278],
+    headAimPos: [-0.054, 0.382, 0.04],
+    headAimRoll: 0.34,
+    lowSpineYaw: -0.46,
+    lowPos: [0.015, 0.255, 0.268],
+    lowRot: [0.34, 0.78, 0.06],
+    holdSpineYaw: -0.58,
+    holdPos: [0.018, 0.292, 0.274],
+    holdRot: [0.14, 0.78, 0.03],
+    evadePos: [0.012, 0.23, 0.262],
+    evadeRot: [0.32, 0.86, -0.24],
+    reloadPos: [0.012, 0.272, 0.27],
+    reloadRot: [-0.26, 0.76, -0.44]
+  }
+});
 
 // Role-differentiated idle poses during SETUP mode so each soldier looks distinct even before pressing Start!
 export function poseSoldierIdle(m, elapsed, phase = 0) {
   if (!m || !m.isHumanModel) return;
   const role = m.soldierRole || "rifle";
+  const st = WEAPON_STANCES[role] || WEAPON_STANCES.rifle;
   const isHeavy = role === "support";
   const isScout = role === "scout";
   const isMedic = role === "medic";
@@ -93,29 +171,29 @@ export function poseSoldierIdle(m, elapsed, phase = 0) {
 
   if (m.pelvisPivot) {
     const base = m.pelvisPivot.userData?.baseY ?? 0.71;
-    m.pelvisPivot.position.y = base - (isScout ? 0.04 : isHeavy ? 0.025 : 0) + breathe * 0.007;
+    m.pelvisPivot.position.y = base - (isScout ? 0.035 : isHeavy ? 0.02 : 0) + breathe * 0.006;
     m.pelvisPivot.rotation.set(0, 0, 0);
   }
   if (m.spinePivot) {
-    m.spinePivot.rotation.set(isScout ? 0.14 : isHeavy ? 0.08 : 0.05, isHeavy ? -0.14 : -0.24, 0);
+    m.spinePivot.rotation.set(isScout ? 0.12 : isHeavy ? 0.08 : 0.05, st.lowSpineYaw, 0);
   }
   if (m.headPivot) {
+    const bp = m.headPivot.userData?.basePos || [0, 0.398, 0.006];
+    m.headPivot.position.set(bp[0], bp[1], bp[2]);
     const scanSpeed = isScout ? 1.35 : isMedic ? 1.1 : 0.85;
-    const scanAmp = isScout ? 0.38 : isMedic ? 0.34 : 0.22;
-    m.headPivot.rotation.set(isScout ? -0.05 : 0, 0.22 + Math.sin(elapsed * scanSpeed + phase * 1.7) * scanAmp, 0);
+    const scanAmp = isScout ? 0.34 : isMedic ? 0.3 : 0.22;
+    m.headPivot.rotation.set(isScout ? -0.04 : 0, -st.lowSpineYaw + Math.sin(elapsed * scanSpeed + phase * 1.7) * scanAmp, 0);
   }
   for (const leg of m.legs) {
     const isLeft = (leg.userData?.side ?? 1) > 0;
-    const spread = isHeavy ? 0.13 : isScout ? 0.09 : 0.07;
-    leg.rotation.set(isLeft ? (isScout ? -0.22 : -0.14) : (isScout ? 0.18 : 0.12), 0, isLeft ? spread : -spread);
-    if (leg.userData?.kneePivot) leg.userData.kneePivot.rotation.set(isScout ? 0.28 : 0.16, 0, 0);
-    if (leg.userData?.anklePivot) leg.userData.anklePivot.rotation.set(isLeft ? -0.06 : -0.22, 0, 0);
+    const spread = isHeavy ? 0.12 : isScout ? 0.09 : 0.08;
+    leg.rotation.set(isLeft ? (isScout ? -0.2 : -0.14) : (isScout ? 0.16 : 0.12), 0, isLeft ? spread : -spread);
+    if (leg.userData?.kneePivot) leg.userData.kneePivot.rotation.set(isScout ? 0.24 : 0.15, 0, 0);
+    if (leg.userData?.anklePivot) leg.userData.anklePivot.rotation.set(isLeft ? -0.06 : -0.18, 0, 0);
   }
   if (m.weaponPivot && m.weaponAnchors) {
-    const wy = isHeavy ? 0.215 : isMedic ? 0.25 : 0.248;
-    const wrx = isHeavy ? 0.42 : isScout ? 0.36 : 0.54;
-    m.weaponPivot.position.set(isHeavy ? -0.11 : -0.085, wy + breathe * 0.005, 0.245);
-    m.weaponPivot.rotation.set(wrx, 0.2, 0.1);
+    m.weaponPivot.position.set(st.lowPos[0], st.lowPos[1] + breathe * 0.005, st.lowPos[2]);
+    m.weaponPivot.rotation.set(st.lowRot[0], st.lowRot[1], st.lowRot[2]);
     weaponLocalToSpine(m, m.weaponAnchors.gripPoint, _rightHandTarget);
     weaponLocalToSpine(m, m.weaponAnchors.foregripPoint, _leftHandTarget);
     solveArmIK(m.rightArmPivot, m.rightElbowPivot, _rightHandTarget, _hintRightNormal);
@@ -156,6 +234,7 @@ export function updateSoldierPose(unit, state) {
 
   const m = unit.model;
   const role = unit.definition.soldierRole || "rifle";
+  const st = WEAPON_STANCES[role] || WEAPON_STANCES.rifle;
   const isHeavy = role === "support";
   const isScout = role === "scout";
   const isMedic = role === "medic";
@@ -218,17 +297,45 @@ export function updateSoldierPose(unit, state) {
   const isKneeling = moveB < 0.35 && !isKnocked && !isHeavyStagger && crouch >= 0.45 && sq.state !== "celebrate";
   const isMarkPrep = !isKnocked && !isHeavyStagger && sq.state === "mark_prep" && (sq.markPrepTimer || 0) > 0;
   const isBipodPlant = !isKnocked && !isHeavyStagger && sq.state === "bipod_plant";
-  const isHealPrep = !isKnocked && !isHeavyStagger && sq.state === "heal_prep" && (sq.healPrepTimer || 0) > 0;
+  const isTcccTreat = !isKnocked && !isHeavyStagger && (sq.state === "tccc_treat" || (sq.tcccTimer || 0) > 0);
+  const isHealPrep = !isKnocked && !isHeavyStagger && !isTcccTreat && sq.state === "heal_prep" && (sq.healPrepTimer || 0) > 0;
   const isGrenadeThrow = !isKnocked && !isHeavyStagger && (sq.grenadeAnimTimer || 0) > 0;
-  const isHoldState = !isKnocked && !isHeavyStagger && (sq.state === "overwatch_hold" || sq.state === "regroup" || sq.state === "cover_scan" || sq.state === "cover_look" || sq.state === "investigate");
+  const hasSeveredLeg = Boolean(sq.severedLeg);
+  const hasSeveredArm = Boolean(sq.severedArm);
+  const hasFractureLeg = Boolean(sq.fractureLeg && !hasSeveredLeg);
+  const hasFractureArm = Boolean(sq.fractureArm && !hasSeveredArm);
+  const isSeatedLegLoss = !isKnocked && !isHeavyStagger && hasSeveredLeg;
+  const isDownedCrawl = isSeatedLegLoss && (sq.state === "downed_crawl" || moveB > 0.15);
+  const isRushSprint = !isKnocked && !isHeavyStagger && !isSeatedLegLoss && (sq.state === "rush_bound" || sq.state === "center_peel");
+  const isDropRoll = !isKnocked && !isHeavyStagger && !isSeatedLegLoss && (sq.state === "drop_roll" || (sq.dropRollTimer || 0) > 0);
+  const isHighCrawl = !isKnocked && !isHeavyStagger && !isSeatedLegLoss && sq.state === "high_crawl";
+  const isLowCrawl = !isKnocked && !isHeavyStagger && !isSeatedLegLoss && sq.state === "low_crawl";
+  const isCrawling = isHighCrawl || isLowCrawl;
+  const isWaterWade = !isKnocked && !isHeavyStagger && !isSeatedLegLoss && !isTcccTreat && !isReloading && sq.state === "water_wade";
+  const isWaterSubmerge = !isKnocked && !isHeavyStagger && !isSeatedLegLoss && !isTcccTreat && !isReloading && (sq.state === "water_submerge" || Boolean(sq.waterSubmerged));
+  const isWaterPopup = !isKnocked && !isHeavyStagger && !isSeatedLegLoss && !isTcccTreat && !isReloading && sq.state === "water_popup";
+  const isGrassStalk = !isKnocked && !isHeavyStagger && !isSeatedLegLoss && !isTcccTreat && !isReloading && sq.state === "grass_stalk";
+  const isSearchAssess = !isKnocked && !isHeavyStagger && !isReloading && !isCrawling && !isTcccTreat && !isWaterSubmerge && sq.state === "search_assess";
+  const isSecurityHalt = !isKnocked && !isHeavyStagger && !isReloading && !isCrawling && !isTcccTreat && !isWaterSubmerge && sq.state === "security_halt";
+  const isHoldState = !isKnocked && !isHeavyStagger && !isCrawling && !isTcccTreat && !isWaterSubmerge && !isWaterWade && (sq.state === "overwatch_hold" || sq.state === "regroup" || sq.state === "cover_scan" || sq.state === "cover_look" || sq.state === "investigate" || isGrassStalk || isSecurityHalt);
   const isCounterAim =
     !isKnocked &&
     !isHeavyStagger &&
     !isReloading &&
     !isHealPrep &&
+    !isTcccTreat &&
     !isGrenadeThrow &&
-    (sq.state === "counter" || sq.state === "cover_fire" || sq.state === "retreat_panic" || sq.state === "retreat_bound" || isMarkPrep || isBipodPlant || unit.attackAnimTimer > 0);
-  const signaling = !isKnocked && !isHeavyStagger && !isReloading && !isHealPrep && (sq.signalTimer || 0) > 0;
+    !isRushSprint &&
+    !isDropRoll &&
+    !isCrawling &&
+    !isDownedCrawl &&
+    !isWaterWade &&
+    !isWaterSubmerge &&
+    (sq.state === "counter" || sq.state === "cover_fire" || sq.state === "seated_fire" || isWaterPopup || sq.state === "retreat_panic" || sq.state === "retreat_bound" || isSearchAssess || isMarkPrep || isBipodPlant || (sq.aimRequestTimer || 0) > 0 || unit.attackAnimTimer > 0);
+  const isHighReadySafe = Boolean(sq.highReadyClose) && !isKnocked && !isHeavyStagger && !isReloading && !isCrawling && !isCounterAim && (sq.aimRequestTimer || 0) <= 0 && !isGrenadeThrow && !isHealPrep && !isTcccTreat && !isWaterWade && !isWaterSubmerge;
+  const isCombatGlide = moveB > 0.22 && !isKnocked && !isHeavyStagger && !isRushSprint && !isDropRoll && !isCrawling && !isSeatedLegLoss && (isCounterAim || sq.state === "retreat_bound" || sq.state === "retreat_panic" || sq.state === "cover_move");
+  const coverLean = !isKnocked && !isHeavyStagger && !isCrawling && !isTcccTreat && sq.state === "cover_fire" ? THREE.MathUtils.clamp(sq.coverLeanAmt || 0, -1, 1) : 0;
+  const signaling = !isKnocked && !isHeavyStagger && !isReloading && !isHealPrep && !isTcccTreat && !isDropRoll && !isCrawling && (sq.signalTimer || 0) > 0;
 
   sq.aimBlend = (sq.aimBlend || 0) + ((isCounterAim ? 1 : 0) - (sq.aimBlend || 0)) * Math.min(1, 11 * simDt);
 
@@ -255,8 +362,8 @@ export function updateSoldierPose(unit, state) {
       } else if (flipProgress < 0.72) {
         targetHipY = baseHipY - 0.14;
       } else {
-        const st = (flipProgress - 0.72) / 0.28;
-        targetHipY = THREE.MathUtils.lerp(baseHipY - 0.14, baseHipY - 0.26, st);
+        const stDown = (flipProgress - 0.72) / 0.28;
+        targetHipY = THREE.MathUtils.lerp(baseHipY - 0.14, baseHipY - 0.26, stDown);
       }
     } else if (isGettingUp) {
       const sm = rightProgress * rightProgress * (3 - 2 * rightProgress);
@@ -264,21 +371,51 @@ export function updateSoldierPose(unit, state) {
     } else if (isHeavyStagger) {
       // Drop center of gravity sharply when stumbling from a heavy hit!
       targetHipY = baseHipY - 0.13 * stagT;
+    } else if (isSeatedLegLoss) {
+      // Severed Right Leg: seated squarely on ground defending or slowly dragging!
+      targetHipY = isDownedCrawl ? 0.175 + Math.abs(Math.sin(unit.walkPhase)) * 0.025 : 0.215;
+    } else if (isTcccTreat) {
+      // 68W Combat Medic kneels low right beside casualty applying bandage / tourniquet!
+      targetHipY = baseHipY - 0.295;
+    } else if (isWaterSubmerge) {
+      // Submerged Crocodile Stalk: crouched low & motionless on riverbed keeping only helmet & eyes above ripples!
+      targetHipY = baseHipY - 0.17 + Math.sin(elapsed * 2.2 + unit.phase) * 0.008;
+    } else if (isWaterWade) {
+      // Chest-deep Navy SEAL wading: steady grounded height resisting current with minimal splash bob!
+      targetHipY = baseHipY - 0.05 + Math.abs(Math.sin(unit.walkPhase)) * 0.012;
+    } else if (isWaterPopup) {
+      // Explosive Water Pop-Up Ambush surge: tall athletic stance braced against riverbed!
+      targetHipY = baseHipY - 0.025;
+    } else if (isLowCrawl) {
+      // IMT Low Crawl: body flat prone hugging ground (pelvis bottom clears floor cleanly!)
+      targetHipY = 0.145 + Math.abs(Math.sin(unit.walkPhase)) * 0.012;
+    } else if (isHighCrawl) {
+      // IMT High Crawl: body elevated on forearms & knees clearing tall grass!
+      targetHipY = 0.255 + Math.abs(Math.sin(unit.walkPhase)) * 0.022;
+    } else if (isDropRoll) {
+      // IMT 3-5s Rush arrival: sharp low combat drop-slide behind cover!
+      targetHipY = baseHipY - 0.31;
     } else if (sq.state === "evade" && moveB > 0.2) {
       // Low athletic combat-dive lunge height!
       targetHipY = baseHipY - 0.21 + Math.abs(Math.sin(unit.walkPhase)) * 0.05;
-    } else if (isKneeling) {
-      targetHipY = baseHipY - 0.27 * Math.min(1, crouch / 0.75);
+    } else if (isKneeling || isSecurityHalt) {
+      targetHipY = baseHipY - 0.286 * Math.min(1, Math.max(isSecurityHalt ? 0.85 : 0, crouch) / 0.75);
     } else if (sq.state === "celebrate") {
       targetHipY = baseHipY + Math.abs(Math.sin(elapsed * 8.2 + sq.celebratePhase)) * 0.16;
     } else {
-      const standY = baseHipY - crouch * 0.16 + Math.sin(elapsed * (isHeavy ? 1.9 : 2.5) + unit.phase) * 0.007;
-      const glideDrop = (isHeavy ? 0.08 : isScout ? 0.1 : 0.065) + crouch * 0.08;
-      const stepBob = Math.abs(Math.sin(unit.walkPhase)) * (isHeavy ? 0.042 : 0.024);
-      const runY = baseHipY - glideDrop + stepBob;
+      const aimSquat = isCounterAim ? 0.042 : 0;
+      const standY = baseHipY - aimSquat - crouch * 0.14 + Math.sin(elapsed * (isHeavy ? 1.9 : 2.5) + unit.phase) * 0.006;
+      // Combat Glide: low crouched pelvis with gimbal-flat near-zero vertical bounce! 3-5s Rush: aggressive low sprint!
+      const glideDrop = isCombatGlide ? 0.115 : isRushSprint ? 0.135 : (isHeavy ? 0.08 : isScout ? 0.1 : 0.068) + crouch * 0.075;
+      const limpDip = hasFractureLeg ? Math.max(0, -Math.sin(unit.walkPhase)) * 0.068 : 0;
+      const stepBob = Math.abs(Math.sin(unit.walkPhase)) * (isCombatGlide ? 0.007 : isRushSprint ? 0.038 : isHeavy ? 0.034 : 0.02);
+      const runY = baseHipY - glideDrop - limpDip + stepBob;
       targetHipY = THREE.MathUtils.lerp(standY, runY, moveB);
     }
     m.pelvisPivot.position.y += (targetHipY - m.pelvisPivot.position.y) * lerpFast;
+    // ATP 3-06 Slicing the Pie (Lean, Not Step!): shift upper hip slightly outward while boots stay anchored behind cover!
+    const targetPelvisX = coverLean * 0.095 + (isDropRoll ? (sq.flankSign || 1) * 0.08 : 0);
+    m.pelvisPivot.position.x += (targetPelvisX - m.pelvisPivot.position.x) * lerpFast;
   }
 
   for (let i = 0; i < m.legs.length; i++) {
@@ -342,12 +479,70 @@ export function updateSoldierPose(unit, state) {
       leg.rotation.z += (tSpread - leg.rotation.z) * lerpFast;
       if (knee) knee.rotation.x += (tKnee - knee.rotation.x) * lerpFast;
       if (ankle) ankle.rotation.x += ((skid ? -0.26 : -0.12) - ankle.rotation.x) * lerpFast;
-    } else if (isKneeling) {
-      const k = Math.min(1, crouch / 0.75);
-      const tHip = isLeft ? -1.18 * k : 0.26 * k;
-      const tKnee = isLeft ? 1.24 * k : 1.48 * k;
-      const tAnkle = isLeft ? -0.06 * k : -0.45 * k;
-      const spread = isHeavy ? (isLeft ? 0.2 : -0.14) : (isLeft ? 0.14 : -0.08);
+    } else if (isLowCrawl) {
+      // IMT Low Crawl legs: stretched prone back with alternating heel-push drive!
+      const p = unit.walkPhase + (isLeft ? 0 : Math.PI);
+      const push = Math.max(0, Math.sin(p));
+      const tHip = 1.44 - push * 0.26;
+      const tKnee = 0.16 + push * 0.34;
+      const tAnkle = -0.35 - push * 0.18;
+      const tSpread = isLeft ? 0.18 + push * 0.14 : -0.18 - push * 0.14;
+      leg.rotation.x += (tHip - leg.rotation.x) * lerpFast;
+      leg.rotation.z += (tSpread - leg.rotation.z) * lerpFast;
+      if (knee) knee.rotation.x += (tKnee - knee.rotation.x) * lerpFast;
+      if (ankle) ankle.rotation.x += (tAnkle - ankle.rotation.x) * lerpFast;
+    } else if (isHighCrawl) {
+      // IMT High Crawl legs: alternating forward knee drive on hands-and-knees!
+      const p = unit.walkPhase + (isLeft ? 0 : Math.PI);
+      const drive = Math.sin(p);
+      const tHip = 1.05 - drive * 0.38;
+      const tKnee = 0.45 + Math.max(0, drive) * 0.48;
+      const tAnkle = -0.45;
+      const tSpread = isLeft ? 0.16 : -0.16;
+      leg.rotation.x += (tHip - leg.rotation.x) * lerpFast;
+      leg.rotation.z += (tSpread - leg.rotation.z) * lerpFast;
+      if (knee) knee.rotation.x += (tKnee - knee.rotation.x) * lerpFast;
+      if (ankle) ankle.rotation.x += (tAnkle - ankle.rotation.x) * lerpFast;
+    } else if (isSeatedLegLoss) {
+      // Severed Right Leg: healthy left leg bent & planted forward on boot; severed right thigh rests slightly forward clear of dirt!
+      const dragWave = isDownedCrawl ? Math.sin(unit.walkPhase) * 0.24 : 0;
+      const tHip = isLeft ? -1.32 + dragWave : -1.28;
+      const tKnee = isLeft ? 1.38 - dragWave * 0.6 : 0.15;
+      const tAnkle = isLeft ? -0.06 : 0;
+      const tSpread = isLeft ? 0.18 : -0.26;
+      leg.rotation.x += (tHip - leg.rotation.x) * lerpFast;
+      leg.rotation.z += (tSpread - leg.rotation.z) * lerpFast;
+      if (knee) knee.rotation.x += (tKnee - knee.rotation.x) * lerpFast;
+      if (ankle) ankle.rotation.x += (tAnkle - ankle.rotation.x) * lerpFast;
+    } else if (isWaterSubmerge) {
+      // Submerged Crocodile Stalk legs: flexed quietly underwater in wide stable riverbed base
+      const tHip = isLeft ? -0.58 : 0.24;
+      const tKnee = isLeft ? 0.92 : 0.68;
+      const tSpread = isLeft ? 0.16 : -0.16;
+      leg.rotation.x += (tHip - leg.rotation.x) * lerpMed;
+      leg.rotation.z += (tSpread - leg.rotation.z) * lerpMed;
+      if (knee) knee.rotation.x += (tKnee - knee.rotation.x) * lerpMed;
+      if (ankle) ankle.rotation.x += (-0.18 - ankle.rotation.x) * lerpMed;
+    } else if (isWaterWade) {
+      // Slow weighted Navy SEAL riverine silt-gliding stride minimizing noise & splashes!
+      const p = unit.walkPhase + (leg.userData?.gaitPhase || 0);
+      const swing = Math.sin(p) * 0.38;
+      const lift = Math.max(0, -Math.cos(p));
+      const tHip = swing - 0.24;
+      const tKnee = 0.34 + lift * 0.44;
+      const tAnkle = -swing * 0.25 - lift * 0.14;
+      const tSpread = isLeft ? 0.13 : -0.13;
+      leg.rotation.x += (tHip - leg.rotation.x) * lerpFast;
+      leg.rotation.z += (tSpread - leg.rotation.z) * lerpMed;
+      if (knee) knee.rotation.x += (tKnee - knee.rotation.x) * lerpFast;
+      if (ankle) ankle.rotation.x += (tAnkle - ankle.rotation.x) * lerpFast;
+    } else if (isKneeling || isTcccTreat || isSecurityHalt || isDropRoll) {
+      const k = isDropRoll || isTcccTreat ? 1.0 : Math.min(1, Math.max(isSecurityHalt ? 0.85 : 0, crouch) / 0.75);
+      // TC 3-22.9 grounded single-knee crouch: front shin vertical (~90 deg), rear knee firmly grounded!
+      const tHip = isLeft ? -1.48 * k : 0.26 * k;
+      const tKnee = isLeft ? 1.52 * k : 1.44 * k;
+      const tAnkle = isLeft ? -0.04 * k : -0.44 * k;
+      const spread = isHeavy ? (isLeft ? 0.16 : -0.14) : (isLeft ? 0.06 : -0.1);
       leg.rotation.x += (tHip - leg.rotation.x) * lerpMed;
       leg.rotation.z += (spread - leg.rotation.z) * lerpMed;
       if (knee) knee.rotation.x += (tKnee - knee.rotation.x) * lerpMed;
@@ -358,22 +553,29 @@ export function updateSoldierPose(unit, state) {
       if (knee) knee.rotation.x += (hop * 0.62 - knee.rotation.x) * lerpFast;
       if (ankle) ankle.rotation.x += (0.16 * hop - ankle.rotation.x) * lerpFast;
     } else {
-      // Smoothly blend standing combat stance <-> role-specific stride + pivot shuffle!
-      const standSpread = isHeavy ? 0.13 : isScout ? 0.09 : 0.075;
+      // Smoothly blend TC 3-22.9 staggered fighting stance <-> Heel-to-Toe Combat Glide / 3-5s Tactical Rush!
+      const standSpread = isHeavy ? 0.13 : isScout ? 0.095 : 0.085;
       const turnShuffle = Math.abs(sq.turnRateSmooth || 0) > 1.2 ? Math.sin(elapsed * 16 + (isLeft ? 0 : Math.PI)) * 0.18 : 0;
-      const stHip = (isLeft ? -0.18 : 0.14) - crouch * 0.35 + turnShuffle;
-      const stKnee = 0.2 + crouch * 0.68 + Math.abs(turnShuffle) * 0.5;
-      const stAnkle = -0.08;
+      const aimLead = isCounterAim ? (isLeft ? -0.28 : 0.24) : (isLeft ? -0.16 : 0.14);
+      const aimFlex = isCounterAim ? (isLeft ? 0.36 : 0.22) : 0.2;
+      const stHip = aimLead - crouch * 0.32 + turnShuffle;
+      const stKnee = aimFlex + crouch * 0.65 + Math.abs(turnShuffle) * 0.5;
+      const stAnkle = isCounterAim ? (isLeft ? -0.08 : -0.24) : -0.08;
 
       const p = unit.walkPhase + (leg.userData?.gaitPhase || 0);
-      const amp = sq.state === "evade" ? 0.84 : isHeavy ? 0.48 : isScout ? 0.66 : 0.58;
+      const isInjuredLeg = hasFractureLeg && !isLeft;
+      const amp = (sq.state === "evade" ? 0.84 : isRushSprint ? 0.78 : isCombatGlide ? 0.44 : isHeavy ? 0.48 : isScout ? 0.66 : 0.58) * (isInjuredLeg ? 0.46 : 1.0);
       const swing = Math.sin(p) * amp;
-      const lift = Math.max(0, -Math.cos(p));
-      const baseFlex = (isScout ? 0.34 : isHeavy ? 0.24 : 0.28) + crouch * 0.26;
+      const lift = Math.max(0, -Math.cos(p)) * (isInjuredLeg ? 0.32 : 1.0);
+      // Combat Glide keeps knees deeply flexed as biological shock absorbers with smooth heel-to-toe ankle roll!
+      const baseFlex = isInjuredLeg ? 0.16 : isCombatGlide ? 0.42 : isRushSprint ? 0.36 : (isScout ? 0.34 : isHeavy ? 0.24 : 0.28) + crouch * 0.26;
       const runHip = swing - baseFlex;
-      const runKnee = baseFlex * 1.45 + lift * (sq.state === "evade" ? 0.82 : 0.68);
-      const runAnkle = -swing * 0.35 - lift * 0.22;
-      const runSpread = isLeft ? (isHeavy ? 0.12 : 0.06) : (isHeavy ? -0.12 : -0.06);
+      const runKnee = isInjuredLeg ? 0.24 + lift * 0.22 : baseFlex * 1.48 + lift * (sq.state === "evade" || isRushSprint ? 0.84 : isCombatGlide ? 0.46 : 0.68);
+      // Heel-to-toe rolling footwork: toe pitches up on forward heel strike, rolls flat, then pushes off on rear toe!
+      const heelStrike = Math.max(0, -Math.sin(p)) * (isCombatGlide ? -0.28 : -0.16);
+      const toePush = Math.max(0, Math.sin(p)) * (isCombatGlide ? 0.26 : 0.18);
+      const runAnkle = isCombatGlide ? heelStrike + toePush - lift * 0.12 : -swing * 0.35 - lift * 0.22;
+      const runSpread = isLeft ? (isHeavy ? 0.12 : isCombatGlide ? 0.08 : 0.06) : (isHeavy ? -0.12 : isCombatGlide ? -0.08 : -0.06);
 
       const tHip = THREE.MathUtils.lerp(stHip, runHip, moveB);
       const tKnee = THREE.MathUtils.lerp(stKnee, runKnee, moveB);
@@ -452,6 +654,16 @@ export function updateSoldierPose(unit, state) {
       spPitch = gt < 0.45 ? -0.14 : 0.24;
       spYaw = gt < 0.45 ? 0.34 : -0.28;
       spRoll = gt < 0.45 ? 0.12 : -0.08;
+    } else if (isTcccTreat) {
+      // 68W Combat Medic leans attentively forward over casualty while wrapping tourniquet / splint with both hands!
+      spPitch = 0.44 + Math.sin(elapsed * 9.5) * 0.04;
+      spYaw = Math.sin(elapsed * 6.0) * 0.08;
+      spRoll = Math.cos(elapsed * 7.5) * 0.04;
+    } else if (isDownedCrawl) {
+      // Severed-leg soldier dragging slowly forward using torso & elbows
+      spPitch = 0.56 + Math.abs(Math.sin(unit.walkPhase)) * 0.08;
+      spYaw = Math.sin(unit.walkPhase) * 0.16;
+      spRoll = Math.sin(unit.walkPhase) * 0.14;
     } else if (isHealPrep) {
       // Medic leans forward slightly facing wounded squadmate while lifting emerald med-kit!
       spPitch = 0.18;
@@ -459,27 +671,71 @@ export function updateSoldierPose(unit, state) {
       spRoll = -0.08;
     } else if (isBipodPlant) {
       // Heavy Support leans firmly down into the deploying bipod!
-      spPitch = 0.34;
-      spYaw = -0.24;
+      spPitch = 0.28;
+      spYaw = st.aimSpineYaw;
       spRoll = 0.04;
+    } else if (isWaterSubmerge) {
+      // Stealth horizontal underwater stalk posture
+      spPitch = 0.18;
+      spYaw = st.holdSpineYaw;
+      spRoll = Math.sin(elapsed * 1.8 + unit.phase) * 0.02;
+    } else if (isWaterWade) {
+      // Upright High Port wading leaning subtly into water drag
+      spPitch = 0.08;
+      spYaw = st.lowSpineYaw * 0.75;
+      spRoll = Math.sin(unit.walkPhase) * 0.035;
+    } else if (isLowCrawl) {
+      // IMT Low Crawl torso: flat horizontal prone hugging terrain with subtle crawl shimmy!
+      spPitch = 1.44;
+      spYaw = Math.sin(unit.walkPhase) * 0.08;
+      spRoll = Math.sin(unit.walkPhase) * 0.06;
+    } else if (isHighCrawl) {
+      // IMT High Crawl torso: horizontal propped on forearms & knees!
+      spPitch = 1.24;
+      spYaw = Math.sin(unit.walkPhase) * 0.1;
+      spRoll = Math.cos(unit.walkPhase) * 0.07;
+    } else if (isDropRoll) {
+      // IMT 3-5s Rush drop-slide behind cover: low protective tuck rolling slightly sideways off drop point!
+      spPitch = 0.44;
+      spYaw = st.lowSpineYaw;
+      spRoll = (sq.flankSign || 1) * 0.28;
+    } else if (isRushSprint) {
+      // IMT 3-5 Second Tactical Rush & Center Peel: low aggressive forward sprint silhouette!
+      spPitch = 0.34;
+      spYaw = st.lowSpineYaw * 0.72;
+      spRoll = Math.sin(unit.walkPhase) * 0.065;
     } else if (isReloading) {
-      spPitch = isKneeling ? 0.22 : 0.16;
-      spYaw = -0.14;
+      spPitch = isKneeling ? 0.2 : 0.14;
+      spYaw = st.lowSpineYaw;
+    } else if (isSearchAssess) {
+      // Post-engagement Search & Assess: smooth 120-deg left-right torso & muzzle sweep checking for secondary threats!
+      const scanSweep = Math.sin(elapsed * 5.2 + unit.phase) * 0.46;
+      spPitch = isKneeling ? 0.18 : 0.12;
+      spYaw = st.aimSpineYaw + scanSweep;
+      spRoll = 0;
     } else if (isCounterAim) {
-      const aimPitch = isKneeling ? (isHeavy ? 0.24 : 0.2) : (isScout ? 0.18 : 0.12);
-      spPitch = aimPitch - (sq.recoilKick || 0) * (isHeavy ? 0.11 : 0.08);
-      spYaw = -0.3;
-      spRoll = (sq.turnRateSmooth || 0) * -0.035;
+      // TC 3-22.9 aggressive forward combat lean ("Nose Over Toes"); deeper forward lean when kneeling so support elbow braces front knee!
+      // + ATP 3-06 Slicing the Pie lateral lean around cover edge!
+      const aimPitch = isKneeling ? (isHeavy ? 0.24 : 0.22) : (isScout ? 0.18 : 0.15);
+      spPitch = aimPitch - (sq.recoilKick || 0) * (isHeavy ? 0.075 : 0.055);
+      spYaw = st.aimSpineYaw;
+      // Combat Glide keeps upper torso rock-flat gimbal-stabilized while legs absorb shock!
+      spRoll = -coverLean * 0.26 + (isCombatGlide ? 0 : (sq.turnRateSmooth || 0) * -0.035);
     } else if (isHoldState) {
-      spPitch = isScout ? 0.16 : 0.1;
-      spYaw = -0.18;
+      spPitch = isSecurityHalt ? 0.18 : isScout ? 0.14 : 0.09;
+      spYaw = st.holdSpineYaw;
       spRoll = (sq.turnRateSmooth || 0) * -0.03;
     } else {
-      const runPitch = isScout ? 0.28 : isHeavy ? 0.16 : 0.2;
+      const runPitch = isScout ? 0.26 : isHeavy ? 0.16 : 0.2;
       const runRoll = Math.sin(unit.walkPhase) * (isHeavy ? 0.095 : 0.042) - (sq.turnRateSmooth || 0) * 0.04;
       spPitch = THREE.MathUtils.lerp(0.06, runPitch, moveB);
-      spYaw = THREE.MathUtils.lerp(-0.22, sq.state === "cover_move" ? -0.12 : -0.16, moveB);
+      spYaw = THREE.MathUtils.lerp(st.lowSpineYaw, sq.state === "cover_move" ? st.lowSpineYaw * 0.78 : st.lowSpineYaw * 0.88, moveB);
       spRoll = THREE.MathUtils.lerp(0, runRoll, moveB);
+    }
+
+    // Visible asymmetrical limp lean when moving with a fractured leg!
+    if (hasFractureLeg && moveB > 0.12 && !isKnocked && !isHeavyStagger) {
+      spRoll += (0.14 + Math.max(0, -Math.sin(unit.walkPhase)) * 0.12) * moveB;
     }
 
     // Tier-1 Light Hit directional shoulder/torso flinch!
@@ -500,15 +756,42 @@ export function updateSoldierPose(unit, state) {
   }
 
   // ===========================================================================
-  // 3. HEAD & NECK (Head Leads Rotation, Active Scans, Hit Whiplash, Cheek-Weld!)
+  // 3. HEAD & NECK (TRUE TC 3-22.9 Cheek-Weld, Eye Directly Behind Optic!)
   // ===========================================================================
   if (m.headPivot) {
     const spineYawComp = spine ? -spine.rotation.y : 0;
-    let goalYaw = spineYawComp + (sq.headTargetYaw || 0);
-    let headPitch = isReloading ? 0.14 : isCounterAim ? 0.06 : sq.state === "alert" ? -0.08 : 0;
-    let headRoll = isCounterAim ? -0.16 : 0;
+    const spinePitchComp = spine ? -spine.rotation.x : 0;
+    const searchHeadSweep = isSearchAssess ? Math.sin(elapsed * 5.2 + unit.phase) * 0.34 : 0;
+    let goalYaw = isSearchAssess ? -st.aimSpineYaw + searchHeadSweep : spineYawComp + (sq.headTargetYaw || 0);
+    // Positive headRoll tilts head RIGHT onto the rifle stock comb; headPitch cancels spine forward lean + tucks chin slightly down onto stock!
+    let headPitch = isReloading ? 0.14 : isCounterAim ? spinePitchComp + 0.14 : isSecurityHalt ? 0.04 : sq.state === "alert" ? -0.08 : 0;
+    let headRoll = isCounterAim ? (st.headAimRoll ?? 0.34) : 0;
 
-    if (isAirLaunched) {
+    // Subtle natural neck lean toward right shoulder pocket when aiming so Right Eye aligns DEAD CENTER behind optic!
+    const baseHead = m.headPivot.userData?.basePos || [0, 0.398, 0.006];
+    const goalHeadPos = isCounterAim && st.headAimPos ? st.headAimPos : baseHead;
+    m.headPivot.position.x += (goalHeadPos[0] - m.headPivot.position.x) * lerpFast;
+    m.headPivot.position.y += (goalHeadPos[1] - m.headPivot.position.y) * lerpFast;
+    m.headPivot.position.z += (goalHeadPos[2] - m.headPivot.position.z) * lerpFast;
+
+    if (isTcccTreat) {
+      headPitch = 0.32;
+      goalYaw = Math.sin(elapsed * 5.0) * 0.12;
+      headRoll = 0.06;
+    } else if (isWaterSubmerge) {
+      // Eyes & helmet skimming cleanly level right above water surface scanning riverbank!
+      headPitch = -0.16;
+      goalYaw = spineYawComp + Math.sin(elapsed * 1.85 + unit.phase) * 0.42;
+      headRoll = 0;
+    } else if (isLowCrawl) {
+      headPitch = -1.24;
+      goalYaw = 0.24 + Math.sin(unit.walkPhase) * 0.12;
+      headRoll = 0.14;
+    } else if (isHighCrawl) {
+      headPitch = -1.08;
+      goalYaw = Math.sin(unit.walkPhase) * 0.14;
+      headRoll = 0;
+    } else if (isAirLaunched) {
       headPitch = -0.38;
       goalYaw = unit.flipSide * 0.25;
       headRoll = unit.flipSide * 0.16;
@@ -537,8 +820,8 @@ export function updateSoldierPose(unit, state) {
 
     sq.headYaw = (sq.headYaw || 0) + (goalYaw - (sq.headYaw || 0)) * Math.min(1, 15 * simDt);
     m.headPivot.rotation.y = THREE.MathUtils.clamp(sq.headYaw, -1.15, 1.15);
-    m.headPivot.rotation.x += (headPitch - m.headPivot.rotation.x) * lerpMed;
-    m.headPivot.rotation.z += (headRoll - m.headPivot.rotation.z) * lerpMed;
+    m.headPivot.rotation.x += (headPitch - m.headPivot.rotation.x) * lerpFast;
+    m.headPivot.rotation.z += (headRoll - m.headPivot.rotation.z) * lerpFast;
   }
 
   // ===========================================================================
@@ -548,94 +831,163 @@ export function updateSoldierPose(unit, state) {
   const anc = m.weaponAnchors;
   if (wp && anc) {
     const recoil = sq.recoilKick || 0;
-    let wx = -0.095, wy = 0.265, wz = 0.245;
-    let wrx = 0.48, wry = 0.22, wrz = 0.1;
+    let [wx, wy, wz] = st.lowPos;
+    let [wrx, wry, wrz] = st.lowRot;
 
     if (isAirLaunched || isDowned) {
-      wx = -0.09; wy = 0.21; wz = 0.19;
-      wrx = 0.42; wry = 0.45; wrz = -0.45;
+      wx = st.evadePos[0]; wy = 0.235; wz = st.evadePos[2];
+      wrx = 0.34; wry = st.evadeRot[1]; wrz = -0.3;
     } else if (isGettingUp) {
-      wx = -0.085; wy = 0.255; wz = 0.22;
-      wrx = 0.26; wry = 0.25; wrz = 0.05;
+      wx = st.lowPos[0]; wy = st.lowPos[1]; wz = st.lowPos[2];
+      wrx = 0.24; wry = st.lowRot[1]; wrz = 0.04;
     } else if (isHeavyStagger) {
-      // Weapon drops noticeably off-line during stagger (visibly breaks attack rhythm!)
-      wx = -0.14;
-      wy = 0.17;
-      wz = 0.19;
-      wrx = 0.68 * stagT;
-      wry = 0.52 * stagT;
-      wrz = -0.48 * stagT;
+      // Weapon drops noticeably off-line outside right hip during stagger (zero chest penetration!)
+      wx = -0.16;
+      wy = 0.21;
+      wz = 0.28;
+      wrx = 0.56 * stagT;
+      wry = 0.28 * stagT;
+      wrz = -0.26 * stagT;
     } else if (isEntangled) {
-      wx = -0.11;
-      wy = 0.22;
-      wz = 0.18;
-      wrx = 0.55;
-      wry = 0.68 + Math.sin(elapsed * 14) * 0.2;
-      wrz = -0.5;
+      wx = st.evadePos[0];
+      wy = 0.24;
+      wz = st.evadePos[2];
+      wrx = 0.42;
+      wry = st.evadeRot[1] + Math.sin(elapsed * 14) * 0.16;
+      wrz = -0.32;
     } else if (isGrenadeThrow) {
-      // Rifleman tucks M4A1 securely at right hip with right hand while throwing grenade with left hand!
-      wx = -0.14;
-      wy = 0.18;
-      wz = 0.19;
-      wrx = 0.62;
+      // Rifleman holds M4A1 cleanly outside right hip with right hand while throwing grenade with left hand!
+      wx = -0.18;
+      wy = 0.22;
+      wz = 0.27;
+      wrx = 0.52;
       wry = 0.16;
-      wrz = -0.12;
+      wrz = -0.1;
+    } else if (isTcccTreat) {
+      // 68W Combat Medic stows compact MP7 slung safely down outside right hip while both hands perform bandaging/tourniquet!
+      wx = -0.22;
+      wy = 0.13;
+      wz = 0.16;
+      wrx = 0.94;
+      wry = 0.18;
+      wrz = -0.18;
     } else if (isHealPrep) {
-      // Medic lowers M320 to right hip while raising left-hand glowing Med-Kit overhead!
-      wx = -0.14;
-      wy = 0.18;
-      wz = 0.18;
-      wrx = 0.72;
+      // Medic holds M320 cleanly outside right hip while raising left-hand glowing Med-Kit overhead!
+      wx = -0.18;
+      wy = 0.22;
+      wz = 0.265;
+      wrx = 0.58;
       wry = 0.14;
-      wrz = -0.12;
+      wrz = -0.1;
     } else if (isReloading) {
       const enter = Math.min(1, reloadP / 0.16);
       const exit = Math.min(1, (1 - reloadP) / 0.12);
       const blend = Math.min(enter, exit);
-      wx = THREE.MathUtils.lerp(-0.08, -0.035, blend);
-      wy = THREE.MathUtils.lerp(0.28, 0.26, blend);
-      wz = THREE.MathUtils.lerp(0.24, 0.22, blend);
-      wrx = THREE.MathUtils.lerp(0.05, -0.34, blend);
-      wry = THREE.MathUtils.lerp(0.26, 0.42, blend);
-      wrz = THREE.MathUtils.lerp(0, isHeavy ? -0.12 : -0.58, blend);
+      wx = THREE.MathUtils.lerp(st.holdPos[0], st.reloadPos[0], blend);
+      wy = THREE.MathUtils.lerp(st.holdPos[1], st.reloadPos[1], blend);
+      wz = THREE.MathUtils.lerp(st.holdPos[2], st.reloadPos[2], blend);
+      wrx = THREE.MathUtils.lerp(st.holdRot[0], st.reloadRot[0], blend);
+      wry = THREE.MathUtils.lerp(st.holdRot[1], st.reloadRot[1], blend);
+      wrz = THREE.MathUtils.lerp(st.holdRot[2], st.reloadRot[2], blend);
     } else if (isBipodPlant) {
-      // Support slams heavy M249 forward & down to lock steel bipod into turf!
-      wx = -0.075;
-      wy = 0.235;
-      wz = 0.285;
-      wrx = 0.14;
-      wry = spine ? -spine.rotation.y : 0.24;
+      const bp = st.bipodPos || st.aimPos;
+      wx = bp[0];
+      wy = bp[1];
+      wz = bp[2];
+      wry = spine ? -spine.rotation.y : -st.aimSpineYaw;
+      wrx = (spine ? -spine.rotation.x : 0) + 0.08;
+      wrz = 0;
+    } else if (isLowCrawl) {
+      // IMT Low Crawl weapon: tucked flat along right side parallel to ground, muzzle forward & clear of dirt!
+      wx = -0.19;
+      wy = 0.18;
+      wz = 0.18;
+      wrx = -1.36;
+      wry = 0.06;
+      wrz = 0.12;
+    } else if (isHighCrawl) {
+      // IMT High Crawl weapon: cradled flat sideways across forearms so curved PMAG & muzzle stay 100% clear of dirt!
+      wx = 0.02;
+      wy = 0.27;
+      wz = 0.23;
+      wrx = -1.12;
+      wry = 0.95;
+      wrz = -0.72;
+    } else if (isWaterWade) {
+      // Authentic Navy SEAL Riverine HIGH PORT Carry: rifle held HIGH across upper chest, muzzle angled clearly UP above chest-deep water!
+      wx = st.holdPos[0] - 0.01;
+      wy = 0.435;
+      wz = 0.255;
+      wrx = -0.68;
+      wry = st.holdRot[1] + 0.06;
+      wrz = -0.14;
+    } else if (isWaterSubmerge) {
+      // Submerged Crocodile Stalk weapon readiness: kept ultra-high & level right at waterline for instant Pop-Up snap-fire!
+      wx = st.holdPos[0];
+      wy = 0.455;
+      wz = 0.265;
+      wrx = -0.2;
+      wry = st.holdRot[1];
+      wrz = -0.05;
+    } else if (isHighReadySafe) {
+      // CQB Muzzle Discipline — High Ready (45 deg UP) whenever close behind a teammate so we NEVER flag their back!
+      wx = st.holdPos[0];
+      wy = st.holdPos[1] + 0.02;
+      wz = st.holdPos[2] - 0.015;
+      wrx = -0.74;
+      wry = st.holdRot[1];
+      wrz = -0.06;
+    } else if (isSearchAssess) {
+      // Search & Assess: keep rifle semi-aimed tracking head sweep left & right!
+      const ap = isKneeling && st.kneelAimPos ? st.kneelAimPos : st.aimPos;
+      wx = ap[0];
+      wy = ap[1] - 0.025;
+      wz = ap[2];
+      wry = -st.aimSpineYaw;
+      wrx = (spine ? -spine.rotation.x : 0) + 0.06;
       wrz = 0;
     } else if (isCounterAim) {
-      wx = -0.072;
-      wy = 0.32 - (isHeavy ? 0.035 : 0);
-      wz = 0.255 - recoil * (isHeavy ? 0.068 : 0.054);
-      wrx = -recoil * (isHeavy ? 0.13 : 0.095) + (isLightFlinch ? 0.18 * flinchT : 0);
-      wry = spine ? -spine.rotation.y : 0.28;
-      wrz = isLightFlinch ? -hitDirX * 0.16 * flinchT : 0;
+      // Exact high front-shoulder-pocket cheek-weld with counter-pitch keeping barrel 100% LEVEL at target!
+      // When firing from chest-deep water, lift rifle subtly higher above ripples while keeping barrel dead-level!
+      const ap = isKneeling && st.kneelAimPos ? st.kneelAimPos : st.aimPos;
+      wry = spine ? -spine.rotation.y : -st.aimSpineYaw;
+      const kickAmt = recoil * (isHeavy ? 0.032 : 0.024);
+      wx = ap[0] - kickAmt * Math.sin(wry);
+      wy = ap[1] + (inDeepWater ? 0.044 : 0);
+      wz = ap[2] - kickAmt * Math.cos(wry);
+      wrx = (spine ? -spine.rotation.x : 0) - recoil * (isHeavy ? 0.095 : 0.075) + (isLightFlinch ? 0.16 * flinchT : 0);
+      wrz = isLightFlinch ? -hitDirX * 0.15 * flinchT : 0;
+    } else if (isRushSprint || isDropRoll) {
+      // Compressed Ready across chest during 3-5s Rush, Center Peel, and Drop-Slide into cover (muzzle safe & snag-free!)
+      [wx, wy, wz] = st.evadePos;
+      [wrx, wry, wrz] = st.evadeRot;
     } else if (sq.state === "alert" || signaling) {
-      wx = -0.095; wy = 0.3; wz = 0.23;
-      wrx = -0.36; wry = 0.22; wrz = -0.16;
+      wx = st.holdPos[0] - 0.02;
+      wy = st.holdPos[1] + 0.015;
+      wz = st.holdPos[2];
+      wrx = -0.18;
+      wry = st.holdRot[1];
+      wrz = -0.12;
     } else if (sq.state === "evade") {
-      // Weapon tucked tightly across chest during sideways combat dive!
-      wx = -0.08; wy = 0.22; wz = 0.2;
-      wrx = 0.42; wry = 0.54; wrz = -0.38;
+      [wx, wy, wz] = st.evadePos;
+      [wrx, wry, wrz] = st.evadeRot;
     } else if (isHoldState) {
-      // High-Ready Hold / Overwatch / Regroup breather stance (distinct from low-ready patrol & full cheek-weld!)
-      wx = -0.08; wy = 0.285; wz = 0.24;
-      wrx = 0.22; wry = 0.22; wrz = 0.06;
+      [wx, wy, wz] = st.holdPos;
+      [wrx, wry, wrz] = st.holdRot;
     } else if (sq.state === "celebrate") {
       const wave = Math.sin(elapsed * 10 + sq.celebratePhase);
-      wx = -0.11; wy = 0.46 + wave * 0.055; wz = 0.16;
-      wrx = -1.18; wry = 0.1; wrz = -0.25;
+      wx = -0.14; wy = 0.44 + wave * 0.05; wz = 0.22;
+      wrx = -1.12; wry = 0.14; wrz = -0.22;
     } else {
-      // Low-Ready Patrol / Tactical Move (Support carries heavy SAW noticeably lower across thighs!)
-      wx = isHeavy ? -0.105 : -0.085;
-      wy = isHeavy ? 0.205 : 0.252;
-      wz = 0.245;
-      wrx = isHeavy ? 0.44 : 0.52;
-      wry = 0.26;
-      wrz = 0.12;
+      // Traveling far from enemy -> relaxed Patrol Carry; otherwise alert Low Ready!
+      const isPatrolCarry = sq.moveTech === "TRAVELING" && sq.state === "patrol";
+      [wx, wy, wz] = st.lowPos;
+      [wrx, wry, wrz] = st.lowRot;
+      if (isPatrolCarry) {
+        wy -= 0.032;
+        wrx += 0.16;
+        wry += 0.1;
+      }
     }
 
     wp.position.x += (wx - wp.position.x) * lerpFast;
@@ -683,7 +1035,7 @@ export function updateSoldierPose(unit, state) {
       m.handMagMesh.visible = isReloading && reloadP >= 0.34 && reloadP < 0.62;
     }
     if (m.medBeaconMesh) {
-      m.medBeaconMesh.visible = isHealPrep || (sq.healAnimTimer || 0) > 0.12;
+      m.medBeaconMesh.visible = isTcccTreat || isHealPrep || (sq.healAnimTimer || 0) > 0.12;
     }
     if (m.handGrenadeMesh) {
       m.handGrenadeMesh.visible = isGrenadeThrow && (sq.grenadeAnimTimer || 0) > 0.16;
@@ -696,9 +1048,19 @@ export function updateSoldierPose(unit, state) {
     weaponLocalToSpine(m, anc.gripPoint, _rightHandTarget);
     weaponLocalToSpine(m, anc.foregripPoint, _leftHandTarget);
 
-    let leftHint = _hintLeftNormal;
+    let leftHint = isKneeling && isCounterAim ? _hintLeftKneel : _hintLeftNormal;
 
-    if (isAirLaunched) {
+    if (isLowCrawl) {
+      // IMT Low Crawl arms: left arm reaches forward pulling body; right hand guides rifle beside right flank!
+      const pull = Math.sin(unit.walkPhase);
+      _leftHandTarget.set(0.18, 0.34 + pull * 0.12, 0.22);
+      leftHint = _hintLeftSignal;
+    } else if (isHighCrawl) {
+      // IMT High Crawl arms: alternating forearm crawl cradling rifle across forearms!
+      const cp = Math.sin(unit.walkPhase);
+      _leftHandTarget.y += cp * 0.05;
+      _leftHandTarget.z += Math.max(0, cp) * 0.05;
+    } else if (isAirLaunched) {
       _leftHandTarget.set(0.45, 0.38, 0.16);
       leftHint = _hintLeftSignal;
     } else if (isDowned) {
@@ -732,6 +1094,12 @@ export function updateSoldierPose(unit, state) {
         _leftHandTarget.set(0.22, THREE.MathUtils.lerp(0.68, 0.34, f), THREE.MathUtils.lerp(-0.1, 0.46, f));
       }
       leftHint = _hintLeftSignal;
+    } else if (isTcccTreat) {
+      // Both hands brought together right in front of chest/knee working rhythmically wrapping gauze bandage & CAT tourniquet!
+      const wrap = elapsed * 9.5;
+      _leftHandTarget.set(0.055 + Math.cos(wrap) * 0.045, 0.20 + Math.sin(wrap) * 0.035, 0.41 + Math.sin(wrap) * 0.035);
+      _rightHandTarget.set(-0.055 - Math.cos(wrap) * 0.045, 0.20 - Math.sin(wrap) * 0.035, 0.41 - Math.sin(wrap) * 0.035);
+      leftHint = _hintLeftNormal;
     } else if (isHealPrep) {
       // Unmistakable Medic overhead Med-Kit raise before firing healing beam!
       const pulse = Math.sin(elapsed * 18) * 0.04;
@@ -746,8 +1114,26 @@ export function updateSoldierPose(unit, state) {
       _leftHandTarget.set(0.26, 0.64 + pump, 0.12);
       leftHint = _hintLeftSignal;
     } else if (signaling) {
-      const wave = Math.sin(elapsed * 14) * 0.045;
-      _leftHandTarget.set(0.27, 0.58 + wave, 0.15);
+      // Complete TC 3-21.60 Visual Hand & Arm Signals (5 distinct, immediately readable tactical gestures!)
+      const sigType = sq.signalType || "point";
+      if (sigType === "freeze") {
+        // FREEZE / HALT: Closed fist raised straight up overhead!
+        _leftHandTarget.set(0.22, 0.72, 0.08);
+      } else if (sigType === "move") {
+        // MOVE OUT / BOUND / CENTER PEEL: Sweeping forward-and-down wave from helmet!
+        const sw = Math.sin(elapsed * 12);
+        _leftHandTarget.set(0.26, 0.54 + sw * 0.12, 0.18 + Math.max(0, sw) * 0.22);
+      } else if (sigType === "kneel") {
+        // TAKE A KNEE / 360 SECURITY HALT: Left palm pressing down to waist level!
+        const pr = Math.abs(Math.sin(elapsed * 8));
+        _leftHandTarget.set(0.32, 0.26 - pr * 0.12, 0.22);
+      } else if (sigType === "rally") {
+        // RALLY / CONSOLIDATE: Arm raised tracing crisp circle overhead!
+        _leftHandTarget.set(0.22 + Math.cos(elapsed * 10) * 0.1, 0.7, 0.1 + Math.sin(elapsed * 10) * 0.1);
+      } else {
+        // ENEMY SPOTTED ("POINT"): Left arm extends cleanly forward pointing toward threat!
+        _leftHandTarget.set(0.22, 0.42, 0.52);
+      }
       leftHint = _hintLeftSignal;
     } else if ((sq.healAnimTimer || 0) > 0) {
       _leftHandTarget.set(0.22, 0.36, 0.38);
@@ -757,7 +1143,25 @@ export function updateSoldierPose(unit, state) {
       weaponLocalToSpine(m, anc.boltCatchPoint, _tmpB);
       weaponLocalToSpine(m, anc.foregripPoint, _targetSpine);
 
-      if (reloadP < 0.18) {
+      if (sq.isTacticalReload) {
+        // Tactical Reload: pull partial mag cleanly to rear Dump Pouch -> grab fresh mag -> seat cleanly (no bolt slap!)
+        if (reloadP < 0.22) {
+          _leftHandTarget.lerpVectors(_targetSpine, _tmpA, reloadP / 0.22);
+        } else if (reloadP < 0.46) {
+          const t = (reloadP - 0.22) / 0.24;
+          _leftHandTarget.set(
+            THREE.MathUtils.lerp(_tmpA.x, 0.11, t),
+            THREE.MathUtils.lerp(_tmpA.y, 0.02, t),
+            THREE.MathUtils.lerp(_tmpA.z, -0.12, t)
+          );
+        } else if (reloadP < 0.72) {
+          const t = (reloadP - 0.46) / 0.26;
+          _leftHandTarget.lerpVectors(pouch, _tmpA, t * t * (3 - 2 * t));
+        } else {
+          const t = (reloadP - 0.72) / 0.28;
+          _leftHandTarget.lerpVectors(_tmpA, _targetSpine, t);
+        }
+      } else if (reloadP < 0.18) {
         const t = reloadP / 0.18;
         _leftHandTarget.lerpVectors(_targetSpine, pouch, t * 0.5);
       } else if (reloadP < 0.36) {
@@ -781,7 +1185,19 @@ export function updateSoldierPose(unit, state) {
     }
 
     solveArmIK(m.rightArmPivot, m.rightElbowPivot, _rightHandTarget, _hintRightNormal);
-    solveArmIK(m.leftArmPivot, m.leftElbowPivot, _leftHandTarget, leftHint);
+    if (hasSeveredArm) {
+      // Left forearm is severed -> tuck upper-arm stump protectively inward across chest (never reach for foregrip!)
+      if (m.leftArmPivot) {
+        m.leftArmPivot.rotation.set(-0.36, 0.26, -0.34);
+      }
+    } else {
+      if (hasFractureArm) {
+        // Subtle pained tremor on fractured left arm
+        _leftHandTarget.y -= 0.025;
+        _leftHandTarget.x += Math.sin(elapsed * 22 + unit.phase) * 0.008;
+      }
+      solveArmIK(m.leftArmPivot, m.leftElbowPivot, _leftHandTarget, leftHint);
+    }
   }
 
   // ===========================================================================
@@ -805,7 +1221,7 @@ export function updateSoldierPose(unit, state) {
     const showAlert = unit.alive && !unit.dying && (signaling || sq.state === "alert" || isHealPrep || sq.state === "cover_look");
     m.alertChevron.visible = showAlert;
     if (showAlert) {
-      m.alertChevron.position.y = 1.66 + Math.sin(elapsed * 16) * 0.06;
+      m.alertChevron.position.y = 1.66 + Math.sin(elapsed * 16) * 0.05;
       m.alertChevron.rotation.y = elapsed * 4.5;
       if (m.alertChevron.userData?.mat) {
         const col = isHealPrep ? 0x10b981 : sq.state === "cover_look" ? 0x34d399 : (sq.alertColor || 0xfef08a);

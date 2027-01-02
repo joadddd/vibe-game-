@@ -76,11 +76,11 @@ export function createEnvironment(scene, arena) {
   const mapCfg = getActiveMap();
   const mapId = mapCfg.id;
 
-  // 1. Skybox gradient + horizon fog adapted to active map theme!
+  // 1. Skybox gradient + horizon fog adapted to active 120x72 map theme!
   scene.background = new THREE.Color(mapCfg.fogColor);
-  scene.fog = new THREE.Fog(mapCfg.fogColor, 108, 285);
+  scene.fog = new THREE.Fog(mapCfg.fogColor, 145, 390);
 
-  const skyGeo = trackGeo(new THREE.SphereGeometry(350, 24, 16));
+  const skyGeo = trackGeo(new THREE.SphereGeometry(480, 24, 16));
   const skyMat = trackMat(
     new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -138,16 +138,16 @@ export function createEnvironment(scene, arena) {
   addRoot(hemiLight);
 
   const sunLight = new THREE.DirectionalLight(mapCfg.sunColor, mapCfg.sunIntensity || 2.65);
-  sunLight.position.set(-32, 58, 32);
+  sunLight.position.set(-42, 74, 42);
   sunLight.target.position.set(0, 0, 0);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.camera.left = -72;
-  sunLight.shadow.camera.right = 72;
-  sunLight.shadow.camera.top = 56;
-  sunLight.shadow.camera.bottom = -56;
-  sunLight.shadow.camera.near = 4;
-  sunLight.shadow.camera.far = 198;
+  sunLight.shadow.camera.left = -94;
+  sunLight.shadow.camera.right = 94;
+  sunLight.shadow.camera.top = 72;
+  sunLight.shadow.camera.bottom = -72;
+  sunLight.shadow.camera.near = 6;
+  sunLight.shadow.camera.far = 260;
   sunLight.shadow.bias = -0.00035;
   sunLight.shadow.normalBias = 0.03;
   sunLight.shadow.radius = 2.0;
@@ -163,8 +163,8 @@ export function createEnvironment(scene, arena) {
   const envGroup = addRoot(new THREE.Group());
   envGroup.name = "tabs-diorama-environment";
 
-  // 3. Lower backdrop plane: sunlit diorama ocean surrounding the island
-  const waterGeo = trackGeo(new THREE.PlaneGeometry(580, 580));
+  // 3. Lower backdrop plane: sunlit diorama ocean surrounding the expanded 120x72 island
+  const waterGeo = trackGeo(new THREE.PlaneGeometry(780, 780));
   const waterMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x5ab6dc,
@@ -279,8 +279,8 @@ export function createEnvironment(scene, arena) {
     return g;
   }
 
-  // 4. Rolling 88x52 Diorama Meadow sculpted by getTerrainHeight(x, z) with crisp 3-tier deep lake basins!
-  const grassGeoRaw = new THREE.PlaneGeometry(islandW, islandD, 92, 60);
+  // 4. Rolling 120x72 Diorama Meadow sculpted by getTerrainHeight(x, z) with deep 1.65m lake basins!
+  const grassGeoRaw = new THREE.PlaneGeometry(islandW, islandD, 118, 74);
   grassGeoRaw.rotateX(-Math.PI / 2);
   const posAttr = grassGeoRaw.attributes.position;
   for (let i = 0; i < posAttr.count; i++) {
@@ -400,12 +400,14 @@ export function createEnvironment(scene, arena) {
   envGroup.add(buildBeveledTier(islandW + 0.16, islandD + 0.16, 0.95, -0.46, 1.15, soilMat, 0.98));
   envGroup.add(buildBeveledTier(islandW - 0.45, islandD - 0.45, 1.95, -1.4, 1.5, cliffRockDarkMat, 0.92));
 
-  // Cliff rock buttresses around the expanded 88x52 island perimeter
+  // Cliff rock buttresses dynamically framing the expanded 120x72 island perimeter
+  const rimX = arena.halfWidth + 2.4;
+  const rimZ = arena.halfDepth + 2.4;
   const buttressCoords = [
-    [-46.2, -28.0, 2.6], [46.2, -28.0, 2.7], [-46.0, 27.8, 2.4], [46.0, 27.8, 2.5],
-    [-28, -28.4, 2.4], [0, -28.6, 2.7], [28, -28.4, 2.4],
-    [-46.5, -10, 2.3], [-46.5, 10, 2.2], [46.5, -10, 2.3], [46.5, 10, 2.2],
-    [-22, 28.3, 2.1], [22, 28.3, 2.1]
+    [-rimX, -rimZ, 3.0], [rimX, -rimZ, 3.1], [-rimX, rimZ, 2.8], [rimX, rimZ, 2.9],
+    [-rimX * 0.6, -rimZ - 0.3, 2.7], [0, -rimZ - 0.5, 3.0], [rimX * 0.6, -rimZ - 0.3, 2.7],
+    [-rimX - 0.3, -rimZ * 0.4, 2.6], [-rimX - 0.3, rimZ * 0.4, 2.5], [rimX + 0.3, -rimZ * 0.4, 2.6], [rimX + 0.3, rimZ * 0.4, 2.5],
+    [-rimX * 0.5, rimZ + 0.3, 2.5], [rimX * 0.5, rimZ + 0.3, 2.5]
   ];
   buttressCoords.forEach(([x, z, r], i) => {
     const b = new THREE.Mesh(rockGeo, i % 2 === 0 ? cliffRockLightMat : cliffRockDarkMat);
@@ -422,10 +424,10 @@ export function createEnvironment(scene, arena) {
     new THREE.MeshBasicMaterial({ color: 0xeefaff, transparent: true, opacity: 0.45, depthWrite: false })
   );
   const distantIslands = [
-    { x: -118, z: -88, r: 15.5, h: 9.5, trees: 3 },
-    { x: 120, z: -94, r: 17.0, h: 11.0, trees: 3 },
-    { x: 20, z: -134, r: 19.5, h: 12.2, trees: 4 },
-    { x: -136, z: 14, r: 13.0, h: 7.8, trees: 2 }
+    { x: -158, z: -116, r: 19.0, h: 11.5, trees: 3 },
+    { x: 162, z: -122, r: 21.0, h: 12.8, trees: 3 },
+    { x: 26, z: -172, r: 23.5, h: 14.2, trees: 4 },
+    { x: -178, z: 22, r: 16.0, h: 9.2, trees: 2 }
   ];
   distantIslands.forEach((d, idx) => {
     const ig = new THREE.Group();
@@ -469,13 +471,15 @@ export function createEnvironment(scene, arena) {
     sunDirection: SUN_DIRECTION
   });
 
-  // 6. Lush outer rim trees around the expanded 88x52 perimeter
+  // 6. Lush outer rim trees around the expanded 120x72 perimeter
+  const treeEdgeX = arena.halfWidth + 1.6;
+  const treeEdgeZ = arena.halfDepth + 1.7;
   const outerTreeSpots = [
-    [-45.2, -27.2, 1.65, false], [-35.0, -27.8, 1.42, true], [-23.5, -28.0, 1.52, false],
-    [-11.5, -27.8, 1.38, true], [0.5, -28.0, 1.48, false], [12.5, -27.8, 1.4, true],
-    [24.5, -28.0, 1.52, false], [35.5, -27.7, 1.45, true], [45.4, -27.1, 1.68, false],
-    [-45.8, -15.5, 1.4, true], [-46.0, -3.0, 1.45, false], [-45.8, 9.5, 1.38, true], [-45.2, 21.5, 1.34, false],
-    [45.8, -15.0, 1.42, false], [46.0, -2.5, 1.48, true], [45.8, 10.0, 1.4, false], [45.2, 21.8, 1.36, true]
+    [-treeEdgeX, -treeEdgeZ, 1.8, false], [-46, -treeEdgeZ - 0.3, 1.55, true], [-31, -treeEdgeZ - 0.4, 1.62, false],
+    [-16, -treeEdgeZ - 0.3, 1.48, true], [0, -treeEdgeZ - 0.5, 1.6, false], [16, -treeEdgeZ - 0.3, 1.5, true],
+    [31, -treeEdgeZ - 0.4, 1.65, false], [46, -treeEdgeZ - 0.3, 1.55, true], [treeEdgeX, -treeEdgeZ, 1.82, false],
+    [-treeEdgeX - 0.4, -22, 1.52, true], [-treeEdgeX - 0.5, -5, 1.58, false], [-treeEdgeX - 0.4, 12, 1.48, true], [-treeEdgeX, 28, 1.46, false],
+    [treeEdgeX + 0.4, -22, 1.54, false], [treeEdgeX + 0.5, -5, 1.6, true], [treeEdgeX + 0.4, 12, 1.5, false], [treeEdgeX, 28, 1.48, true]
   ];
   outerTreeSpots.forEach(([x, z, s, isPine], i) => {
     const t = buildTree(s, i + 1, isPine);
@@ -486,14 +490,14 @@ export function createEnvironment(scene, arena) {
   });
 
   // Rim decorative boulders & swaying grass tufts
-  for (let i = 0; i < 34; i++) {
+  for (let i = 0; i < 42; i++) {
     const side = i % 4;
     const t = hash2(i, 6.1, 501);
     let rx, rz;
-    if (side === 0) { rx = (t - 0.5) * 86; rz = -27.6; }
-    else if (side === 1) { rx = (t - 0.5) * 82; rz = 27.5; }
-    else if (side === 2) { rx = -45.6; rz = (t - 0.5) * 48; }
-    else { rx = 45.6; rz = (t - 0.5) * 48; }
+    if (side === 0) { rx = (t - 0.5) * (arena.width - 2); rz = -treeEdgeZ; }
+    else if (side === 1) { rx = (t - 0.5) * (arena.width - 6); rz = treeEdgeZ; }
+    else if (side === 2) { rx = -treeEdgeX; rz = (t - 0.5) * (arena.depth - 4); }
+    else { rx = treeEdgeX; rz = (t - 0.5) * (arena.depth - 4); }
     if (i % 2 === 0) {
       const r = 0.55 + hash2(i, 2.3, 502) * 0.42;
       const rock = new THREE.Mesh(rockGeo, rockMats[i % rockMats.length]);
@@ -727,11 +731,16 @@ export function createEnvironment(scene, arena) {
     rootObjects.length = 0;
   }
 
+  function updateWaterActors(units = []) {
+    if (waterBridge?.updateWaterActors) waterBridge.updateWaterActors(units);
+    if (waterBridge?.updateElephantGrass) waterBridge.updateElephantGrass(units, animTime);
+  }
+
   applyOverlayAlpha();
   return {
     setMode,
     update,
-    updateWaterActors: waterBridge?.updateWaterActors || (() => {}),
+    updateWaterActors,
     triggerWaterRipple: waterBridge?.triggerWaterRipple || (() => {}),
     sunLight,
     groundMesh,
